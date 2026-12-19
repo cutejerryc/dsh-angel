@@ -1,0 +1,55 @@
+{
+ "label": "dsh-angel-g12",
+ "agent": "E:\\Desktop\\创作\\cherryX\\dsh-angel\\adapter\\dsh-angel-adapter.cmd",
+ "model": "deepseek-v4.1-flash-1214",
+ "provider": "deepseek",
+ "base_url": "http://127.0.0.1:8123/v1",
+ "sampling": {
+  "max_tokens": 8192,
+  "reasoning_effort": "none",
+  "temperature": 0,
+  "thinking": {
+   "type": "disabled"
+  }
+ },
+ "budget": {
+  "tokens": 20000000,
+  "turns": 60,
+  "verify_timeout": "3m0s",
+  "wall_time": "9m0s"
+ },
+ "wall_secs": 600,
+ "jobs": 1,
+ "tasks": [
+  "js-alphametics",
+  "py-bowling",
+  "py-pig-latin",
+  "py-pov",
+  "js-transpose"
+ ],
+ "started": "2026-12-19T13:50:39Z",
+ "finished": "2026-12-19T13:56:02Z",
+ "catalog_sha256": "6be7c992f0e0cfd88e94fcaf6c878767a8fbf3a73ead2b6b76026ae39016856c",
+ "profile": [
+  "每道题一次尝试，串行；评测方从纯净题目重新搭建、只带入解答文件后判分",
+  "agent 的 run_command 不经 shell；外部墙钟到点结束 agent 的整棵进程树",
+  "Windows 原生工具链",
+  "Python 题的测试命令写作 `python -m pytest -q`（本机没有 python3），环境里设 PYTHONUTF8=1（Windows 上 Python 默认按本地代码页输出）",
+  "C++ 题的测试命令是 cpptest（zig c++，参数见 cpptestFlags），与公开运行的 cmake 两条命令等价；比公开运行多一个 -Wno-c2y-extensions（clang 22 对 Catch2 的 __COUNTER__ 的诊断，g++ 没有）",
+  "每道题的完整对话（系统提示词、工具参数与返回内容）保存在 transcripts/",
+  "agent 经计量代理访问上游端点；agent 进程环境里只有占位符密钥 bench-proxy-holds-the-key，真实密钥只在代理进程里"
+ ],
+ "toolchain": {
+  "agent_sha256": "98d9fd369a64ce47530def3a7363b618cab2647e038c8edea7f9c05b8b613eef",
+  "node": "v24.16.0",
+  "npm": "11.13.0",
+  "pytest": "pytest 9.2.0",
+  "python": "Python 3.11.5",
+  "zig": "clang version 22.1.8"
+ },
+ "host": {
+  "cpu": "12th Gen Intel(R) Core(TM) i5-1235U",
+  "logical_cpus": 12,
+  "os": "windows/amd64"
+ }
+}
