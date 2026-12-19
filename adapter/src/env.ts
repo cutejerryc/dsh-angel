@@ -4,7 +4,29 @@
 // real key lives in the metering proxy process. A real key in our own
 // environment makes the adapter refuse to start.
 
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 export const PLACEHOLDER = 'bench-proxy-holds-the-key'
+
+// Git Bash on Windows has no working `python3` (only a Store alias that fails
+// with "command not found"), while the model habitually calls python3. A
+// one-line shim under the isolated DSH_HOME makes the default Git Bash shell
+// behave like the WSL environment the tasks were authored for.
+export const PYTHON3_SHIM = '#!/usr/bin/env bash\nexec python "$@"\n'
+
+export function ensurePython3Shim(dshHome: string): string {
+  try {
+    const dir = join(dshHome, 'shims')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, 'python3')
+    writeFileSync(file, PYTHON3_SHIM, 'utf8')
+    try { chmodSync(file, 0o755) } catch { /* NTFS may not keep POSIX mode bits */ }
+    return dir.replace(/\\/g, '/')
+  } catch {
+    return ''
+  }
+}
 
 export const SECRET_ENV_KEYS = [
   'DEEPSEEK_API_KEY',
@@ -27,6 +49,8 @@ export interface ChildEnvOptions {
   placeholder: string
   gitBin: string
   dshHome: string
+  /** Optional shim directory placed before Git bin on PATH (python3 wrapper). */
+  shimDir?: string
 }
 
 export function buildChildEnv(
@@ -38,13 +62,14 @@ export function buildChildEnv(
     if (value === undefined) continue
     if (SECRET_NAME_RE.test(name)) continue
     if (name.toLowerCase() === 'path') {
-      out[name] = options.gitBin ? `${options.gitBin};${value}` : value
+      const prefix = [options.shimDir, options.gitBin].filter((part): part is string => Boolean(part)).join(';')
+      out[name] = prefix ? `${prefix};${value}` : value
       continue
     }
     out[name] = value
   }
   if (!Object.keys(out).some((key) => key.toLowerCase() === 'path')) {
-    out.PATH = options.gitBin
+    out.PATH = [options.shimDir, options.gitBin].filter((part): part is string => Boolean(part)).join(';')
   }
   out.QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY = options.placeholder
   out.DEEPSEEK_API_KEY = options.placeholder

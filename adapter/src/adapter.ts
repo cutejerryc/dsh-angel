@@ -19,7 +19,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Accounting, type DshEvent } from './accounting.js'
-import { buildChildEnv, findRealSecretEnv, PLACEHOLDER } from './env.js'
+import { buildChildEnv, ensurePython3Shim, findRealSecretEnv, PLACEHOLDER } from './env.js'
 import { writeReceipt } from './receipt.js'
 import { FlagError, formatDuration, parseFlags, parseTaskSpec } from './task.js'
 
@@ -79,10 +79,12 @@ export async function runCli(argv: string[], env: NodeJS.ProcessEnv = process.en
     return 2
   }
 
+  const shimDir = ensurePython3Shim(flags.dshHome)
   const childEnv = buildChildEnv(env, {
     placeholder: PLACEHOLDER,
     gitBin: flags.gitBin,
     dshHome: flags.dshHome,
+    shimDir,
   })
 
   return new Promise<number>((resolveExit) => {

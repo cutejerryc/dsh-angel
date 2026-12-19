@@ -95,6 +95,50 @@ export function hasDisplayFilter(command) {
         return false;
     return /\|\s*(?:tail|head|cat|more|less|sort|uniq|cut|tr|wc|awk|sed\s+-n|(?:e?grep|rg)\b)/i.test(c);
 }
+// A pipe, `||` or trailing `; cmd` after the verifier takes the exit status
+// from the verifier, so an exit code of 0 does not prove the tests passed
+// (e.g. `npx jest x | tail -8; rm -f x`). Such a run only counts as green
+// when a configured G9 value assertion passed on its output.
+export function verificationStatusMasked(command) {
+    const masked = maskQuotedSpans(stripHeredocBodies(command));
+    if (/(?<!\|)\|(?!\|)/.test(masked))
+        return true;
+    if (/\|\|/.test(masked))
+        return true;
+    if (/;\s*\S/.test(masked))
+        return true;
+    return false;
+}
+// A masked-exit run (pipe / trailing `; cmd`) is still accepted when the kept
+// output contains an explicit non-zero passing summary line; "(no output)"
+// from a failed `&&` chain must never count as green.
+export function hasExplicitPassSummary(text) {
+    if (!text)
+        return false;
+    if (/(?:^|\s)([1-9]\d*)\s+(?:passed|passing)\b/i.test(text))
+        return true;
+    if (/(?:^|\s)([1-9]\d*)\s+pass\b/i.test(text))
+        return true;
+    if (/^\s*ok\s+\S+/m.test(text))
+        return true;
+    return false;
+}
+// Code-execution probes that import the module under test and return a result
+// never seen before are diagnostics, not a read spiral (py-pov step12 was
+// refused mid-investigation). Non-import shell probes still spend the budget.
+export function looksLikeProjectDiagnostic(command) {
+    if (!/\b(?:python3?|node|deno|bun|ruby|perl)\b/i.test(command))
+        return false;
+    if (/\bfrom\s+[A-Za-z_][\w.]*\s+import\b/.test(command))
+        return true;
+    if (/\bimport\s+[A-Za-z_][\w.]*\b/.test(command))
+        return true;
+    if (/\bimport\s+[^\n]*\bfrom\s+['"]\.{0,2}\//.test(command))
+        return true;
+    if (/\brequire\s*\(\s*['"]\.{0,2}\//.test(command))
+        return true;
+    return false;
+}
 // Heredoc bodies (`cat > /tmp/x.mjs <<'EOF' ... EOF`) are data, not shell
 // syntax; scanning them as shell made JS arrow functions (`=>`) look like
 // redirects and hid a probe loop behind a false "mutating shell" verdict.
@@ -238,6 +282,7 @@ export class GuardEngine {
     editCounts = new Map();
     // G11 state
     probeStreak = 0;
+    probeResultHashes = new Set();
     editsSinceVerification = new Map();
     editThrashAlerted = new Map();
     familySawFailure = new Map();
@@ -432,6 +477,7 @@ export class GuardEngine {
         this.lastDenySignature = '';
         this.g1HaltPending = false;
         this.probeStreak = 0;
+        this.probeResultHashes.clear();
         this.filteredFailureAdvised.clear();
         this.postEditSent = false;
     }
@@ -793,6 +839,7 @@ export class GuardEngine {
                 this.editedSinceTest = true;
                 this.nonVerificationSinceEdit = 0;
                 this.editedSuccessfully = true;
+                this.probeResultHashes.clear();
                 this.filteredFailureAdvised.clear();
                 if (this.cfg.g11.enabled && this.cfg.g11.postEdit && !this.postEditSent) {
                     this.postEditSent = true;
@@ -903,6 +950,10 @@ export class GuardEngine {
                 assertionReasons = evaluated.reasons;
                 if (assertionReasons.length > 0)
                     outcome = 'failed';
+            }
+            if (outcome === 'passed' && verificationStatusMasked(command) && assertionsChecked === 0 && !hasExplicitPassSummary(text)) {
+                outcome = 'broken';
+                brokenReason = 'exit status masked by a pipe or trailing command; run the verifier as the final command without pipes';
             }
             if (outcome === 'broken') {
                 if (this.cfg.g5.enabled) {
@@ -1066,25 +1117,34 @@ export class GuardEngine {
                 this.probeStreak = 0;
             }
             else {
-                this.probeStreak += 1;
-                const limit = Math.max(1, Math.trunc(this.cfg.g11.probeStreak));
-                if (this.probeStreak === limit || (this.probeStreak > limit && this.probeStreak % limit === 0)) {
-                    notices.push({
-                        rule: 'g11',
-                        action: 'notice',
-                        tool,
-                        sigHash: meta.sigHash,
-                        count: this.probeStreak,
-                        turn: meta.turn,
-                        step: meta.step,
-                        details: {
-                            kind: 'probe-spiral',
-                            probeStreak: this.probeStreak,
-                            lastVerifier: this.lastVerificationSummary,
-                            denyProbes: this.cfg.g11.denyProbes,
-                        },
-                        text: probeSpiralText(this.probeStreak, this.lastVerificationSummary, this.cfg.g11.denyProbes),
-                    });
+                const novelProbeResult = !this.probeResultHashes.has(resultFingerprint);
+                this.probeResultHashes.add(resultFingerprint);
+                const diagnosticProbe = tool === 'bash' && novelProbeResult && looksLikeProjectDiagnostic(command);
+                if (diagnosticProbe) {
+                    // Novel project-diagnostic output is information, not a read spiral.
+                    this.probeStreak = 0;
+                }
+                else {
+                    this.probeStreak += 1;
+                    const limit = Math.max(1, Math.trunc(this.cfg.g11.probeStreak));
+                    if (this.probeStreak === limit || (this.probeStreak > limit && this.probeStreak % limit === 0)) {
+                        notices.push({
+                            rule: 'g11',
+                            action: 'notice',
+                            tool,
+                            sigHash: meta.sigHash,
+                            count: this.probeStreak,
+                            turn: meta.turn,
+                            step: meta.step,
+                            details: {
+                                kind: 'probe-spiral',
+                                probeStreak: this.probeStreak,
+                                lastVerifier: this.lastVerificationSummary,
+                                denyProbes: this.cfg.g11.denyProbes,
+                            },
+                            text: probeSpiralText(this.probeStreak, this.lastVerificationSummary, this.cfg.g11.denyProbes),
+                        });
+                    }
                 }
             }
         }

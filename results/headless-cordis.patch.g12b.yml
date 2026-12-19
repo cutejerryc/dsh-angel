@@ -1,0 +1,111 @@
+# dsh 基准 profile（隔离 home：E:/tmp/dsh-bench/home，不碰日常 ~/.dsh）。
+# 三件事：模型指向千问 token plan 的 1214 快照、端点指向本地计量代理（密钥铁律：
+# dsh 进程里只有占位符，真实密钥只在 meterproxy 进程）、shell 从 PowerShell 切到 Git Bash。
+- id: agent-default-model
+  config:
+    provider: qwen-token-plan-individual-cn
+    model: deepseek-v4.1-flash-1214
+- id: llm-pi-ai
+  config:
+    providers:
+      qwen-token-plan-individual-cn:
+        apiKeyEnv: QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY
+        api: openai-completions
+        baseURL: http://127.0.0.1:8123/v1
+        models:
+          - id: deepseek-v4.1-flash-1214
+            name: DeepSeek V4.1 Flash 1214
+            maxTokens: 8192
+            input:
+              - text
+            contextWindow: 380000
+# shell → Git Bash（dsh-base 在 Windows 上默认关 bash、开 pwsh；这里反转）。
+# bash 由 PATH 解析，适配器把 Git\bin 放在 PATH 最前（避开 System32 的 WSL bash.exe）。
+- id: bash-sandbox
+  disabled: false
+- id: pwsh-sandbox
+  disabled: true
+- id: tool-bash
+  disabled: false
+- id: tool-pwsh
+  disabled: true
+# dsh-angel（A/B 实验）：启用守卫时关掉内置 repeat-tool-reminder，避免两套提示叠加。
+- id: repeat-tool-reminder
+  disabled: true
+- insert:
+    - id: dsh-angel
+      name: dsh-angel
+      config:
+        enabled: true
+        logPath: E:/tmp/polyglot-work/runs/dsh-angel-g12b/guard-events.jsonl
+        g1:
+          enabled: true
+          consecutiveWarn: 2
+          consecutiveDeny: 2
+          windowSize: 12
+          windowMinCount: 4
+          haltTurnOnDeny: true
+        g2:
+          enabled: true
+          windowSize: 10
+          periods: [2, 3]
+          repeats: 3
+          reshow: 4
+        g3:
+          enabled: true
+          warnAfter: 6
+          strongAfter: 12
+          stepLimit: 10
+          adaptive:
+            enabled: true
+            maxSteps: 30
+            stepScale: 2
+        g4:
+          enabled: true
+          checkLastTestFailed: true
+          checkEditedUntested: true
+          checkNoEdit: true
+          checkLooping: true
+        g5:
+          enabled: true
+          requirePriorFailure: true
+          assertions:
+            - command: "pytest"
+              pattern: "\\d+ passed"
+            - command: "npm\\s+(test|t|run\\s+test)"
+              pattern: "Tests:.*\\bpassed\\b"
+        g6:
+          enabled: true
+          thrashThreshold: 3
+          untestedAfter: 3
+        g7:
+          enabled: true
+          minVariedInputs: 2
+        g8:
+          enabled: true
+          maxSteersPerTurn: 3
+        g12:
+          enabled: true
+          maxSteersPerTurn: 2
+        g10:
+          enabled: true
+          allowLocalhost: true
+        g11:
+          enabled: true
+          probeStreak: 4
+          denyProbes: true
+          filteredFailureNotice: false
+          postEdit: false
+          editThrash: 3
+          editThrashCooldown: 2
+          redStreak: 3
+          finalMileSteps: 4
+        budget:
+          enabled: true
+          totalSeconds: 555
+          finalMinSeconds: 120
+        smartFold:
+          enabled: true
+          minPassRun: 6
+          minTotalPassEntries: 8
+          minSavedBytes: 384

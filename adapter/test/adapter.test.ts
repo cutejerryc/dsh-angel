@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Accounting } from '../src/accounting.js'
-import { buildChildEnv, findRealSecretEnv, PLACEHOLDER } from '../src/env.js'
+import { buildChildEnv, ensurePython3Shim, findRealSecretEnv, PLACEHOLDER } from '../src/env.js'
 import { receiptJson, writeReceipt } from '../src/receipt.js'
 import { FlagError, formatDuration, parseDurationMs, parseFlags, parseTaskSpec } from '../src/task.js'
 import { runCli } from '../src/adapter.js'
@@ -56,6 +56,19 @@ test('secret screening refuses real keys and child env keeps only placeholders',
   assert.equal(child.QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY, PLACEHOLDER)
   assert.equal(child.DSH_HOME, 'E:/tmp/home')
   assert.equal(child.HOME, 'C:\\home')
+})
+
+test('Git Bash python3 shim: ensurePython3Shim writes the wrapper and shimDir prefixes PATH', () => {
+  const home = mkdtempSync(join(tmpdir(), 'dsh-angel-home-'))
+  const shimDir = ensurePython3Shim(home)
+  assert.ok(shimDir.length > 0)
+  const script = readFileSync(join(home, 'shims', 'python3'), 'utf8')
+  assert.match(script, /exec python "\$@"/)
+  const child = buildChildEnv(
+    { Path: 'C:\Windows\System32', SAFE: 'keep' },
+    { placeholder: PLACEHOLDER, gitBin: 'D:/Program Files/Git/bin', dshHome: home, shimDir },
+  )
+  assert.equal(child.Path, `${shimDir};D:/Program Files/Git/bin;C:\Windows\System32`)
 })
 
 test('accounting counts completed steps and aggregates usage', () => {
