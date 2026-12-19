@@ -1,0 +1,89 @@
+{
+  "runDir": "E:/tmp/polyglot-work/runs/dsh-angel-r2",
+  "solved": 2,
+  "totalTasks": 3,
+  "totalCalls": 31,
+  "repeatedTotalDshstatsKey": 4,
+  "repeatedTotalFullArgs": 3,
+  "tasks": [
+    {
+      "task": "js-bowling",
+      "passed": false,
+      "calls": 13,
+      "turns": 13,
+      "terminatedBy": "completed",
+      "summary": "1 failed, 29 passed, 30 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "bowling.js"
+      ],
+      "repeatedTotalDshstatsKey": 2,
+      "maxRepeatDshstatsKey": 2,
+      "repeatedTotalFullArgs": 1,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "read",
+        "count": 2,
+        "preview": "{\"file_path\":\"bowling.js\",\"limit\":40}"
+      },
+      "alternationRounds": 0,
+      "input": 173742,
+      "cached": 163904
+    },
+    {
+      "task": "py-pov",
+      "passed": true,
+      "calls": 10,
+      "turns": 10,
+      "terminatedBy": "completed",
+      "summary": "15 passed in 0.03s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pov.py"
+      ],
+      "repeatedTotalDshstatsKey": 1,
+      "maxRepeatDshstatsKey": 2,
+      "repeatedTotalFullArgs": 1,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 2,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 118366,
+      "cached": 110784
+    },
+    {
+      "task": "py-transpose",
+      "passed": true,
+      "calls": 8,
+      "turns": 8,
+      "terminatedBy": "completed",
+      "summary": "12 passed in 0.02s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "transpose.py"
+      ],
+      "repeatedTotalDshstatsKey": 1,
+      "maxRepeatDshstatsKey": 2,
+      "repeatedTotalFullArgs": 1,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 2,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 72111,
+      "cached": 67520
+    }
+  ],
+  "guardEvents": {
+    "g3/conclude/stalled-limit": 2,
+    "g3/notice/stalled": 1,
+    "g4/steer/": 1,
+    "g5/conclude/": 3,
+    "g7/steer/differential-required": 3
+  }
+}

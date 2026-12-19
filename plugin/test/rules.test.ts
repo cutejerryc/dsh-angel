@@ -363,3 +363,23 @@ test('Self-authored checks are not the grader: unconfigured passing commands nev
   assert.equal(again.res.conclude, false)
   assert.equal(again.res.events.some((e) => e.rule === 'g9'), false)
 })
+
+test('G1 haltTurnOnDeny: the next pre-step rejects the turn after a denied repeat (once)', () => {
+  const engine = makeEngine({
+    ...OFF,
+    g2: { enabled: false }, g3: { enabled: false }, g6: { enabled: false }, g4: { enabled: false },
+    g1: { enabled: true, consecutiveWarn: 2, consecutiveDeny: 2, windowMinCount: 99, haltTurnOnDeny: true },
+  })
+  const args = { command: 'node -e "while(true){}"' }
+  const first = runCall(engine, 'bash', args, bashResult(0, 'ok'), 1)
+  assert.equal(first.pre.decision, 'allow')
+  const second = runCall(engine, 'bash', args, bashResult(0, 'ok'), 2)
+  assert.equal(second.pre.decision, 'deny')
+  assert.equal(second.pre.events[0].rule, 'g1')
+  const reject = engine.preStepReject()
+  assert.ok(reject)
+  assert.equal(reject.rule, 'g1')
+  assert.equal(reject.action, 'conclude')
+  assert.equal(reject.details?.kind, 'halt-turn-on-deny')
+  assert.equal(engine.preStepReject(), null, 'halt reject fires once')
+})

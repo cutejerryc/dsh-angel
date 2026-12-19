@@ -115,6 +115,10 @@ export class GuardEngine {
     g7SteeredTurn = 0;
     g8SteerTurn = 0;
     g8SteersThisTurn = 0;
+    g1HaltPending = false;
+    g1HaltCount = 0;
+    g1HaltTool = '';
+    g1HaltSigHash = '';
     constructor(input, deps = {}) {
         this.cfg = resolveConfig(input);
         this.verificationPatterns = compilePatterns(this.cfg.g5.patterns);
@@ -182,6 +186,7 @@ export class GuardEngine {
                 this.lastDenySignature = '';
                 this.g8SteerTurn = 0;
                 this.g8SteersThisTurn = 0;
+                this.g1HaltPending = false;
             }
             this.turn = turn;
         }
@@ -208,6 +213,7 @@ export class GuardEngine {
         this.unproductiveStreak = 0;
         this.lastDenySeq = 0;
         this.lastDenySignature = '';
+        this.g1HaltPending = false;
     }
     missingDeliverables() {
         if (!this.cfg.g8.enabled)
@@ -229,9 +235,24 @@ export class GuardEngine {
     // (error results never do), so a stalled turn whose last call was refused
     // ends here instead of letting the model keep issuing refused calls.
     preStepReject() {
+        if (this.concludedTurnReason !== null)
+            return null;
+        if (this.cfg.g1.enabled && this.cfg.g1.haltTurnOnDeny && this.g1HaltPending) {
+            this.g1HaltPending = false;
+            return {
+                rule: 'g1',
+                action: 'conclude',
+                tool: this.g1HaltTool,
+                sigHash: this.g1HaltSigHash,
+                count: this.g1HaltCount,
+                turn: this.turn,
+                step: this.step,
+                details: { kind: 'halt-turn-on-deny', step: this.step, deniedTool: this.g1HaltTool },
+            };
+        }
         if (!this.cfg.g3.enabled)
             return null;
-        if (!this.stalled || !this.stalledOnDenied || this.concludedTurnReason !== null)
+        if (!this.stalled || !this.stalledOnDenied)
             return null;
         this.stalledOnDenied = false;
         return {
@@ -274,6 +295,12 @@ export class GuardEngine {
             meta.denied = true;
             this.lastDenySeq = meta.seq;
             this.lastDenySignature = sigHash;
+            if (this.cfg.g1.haltTurnOnDeny) {
+                this.g1HaltPending = true;
+                this.g1HaltCount = count;
+                this.g1HaltTool = input.tool;
+                this.g1HaltSigHash = sigHash;
+            }
             events.push({
                 rule: 'g1',
                 action: 'deny',
@@ -304,6 +331,12 @@ export class GuardEngine {
                 this.lastDenySeq = meta.seq;
                 this.lastDenySignature = sigHash;
                 const seenCount = prior.length + 1;
+                if (this.cfg.g1.haltTurnOnDeny) {
+                    this.g1HaltPending = true;
+                    this.g1HaltCount = seenCount;
+                    this.g1HaltTool = input.tool;
+                    this.g1HaltSigHash = sigHash;
+                }
                 events.push({
                     rule: 'g1',
                     action: 'deny',

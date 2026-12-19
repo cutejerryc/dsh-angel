@@ -29,7 +29,8 @@ export const Config = z.object({
     consecutiveDeny: z.number().default(3),
     windowSize: z.number().default(12),
     windowMinCount: z.number().default(4),
-  }).default({ enabled: true, consecutiveWarn: 2, consecutiveDeny: 3, windowSize: 12, windowMinCount: 4 }),
+    haltTurnOnDeny: z.boolean().default(false),
+  }).default({ enabled: true, consecutiveWarn: 2, consecutiveDeny: 3, windowSize: 12, windowMinCount: 4, haltTurnOnDeny: false }),
   g2: z.object({
     enabled: z.boolean().default(true),
     windowSize: z.number().default(10),

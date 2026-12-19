@@ -34,6 +34,7 @@ export const DEFAULT_CONFIG = {
         consecutiveDeny: 3,
         windowSize: 12,
         windowMinCount: 4,
+        haltTurnOnDeny: false,
     },
     g2: {
         enabled: true,

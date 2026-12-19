@@ -24,6 +24,8 @@ export interface GuardConfig {
     consecutiveDeny: number
     windowSize: number
     windowMinCount: number
+    /** End the turn at the next pre-step after a G1 denial instead of letting the model hammer refused calls. */
+    haltTurnOnDeny: boolean
   }
   g2: {
     enabled: boolean
@@ -112,6 +114,7 @@ export const DEFAULT_CONFIG: GuardConfig = {
     consecutiveDeny: 3,
     windowSize: 12,
     windowMinCount: 4,
+    haltTurnOnDeny: false,
   },
   g2: {
     enabled: true,
