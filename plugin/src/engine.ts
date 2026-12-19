@@ -901,13 +901,20 @@ export class GuardEngine {
       }
     }
 
+    const probeCommand = commandOf(input.arguments)
     if (this.cfg.g11.enabled && this.cfg.g11.denyProbes
       && this.probeStreak >= Math.max(1, Math.trunc(this.cfg.g11.probeStreak))
       && input.tool === 'bash'
-      && !matchesAnyPattern(commandOf(input.arguments), this.verificationPatterns)
-      && !looksMutatingShell(commandOf(input.arguments))) {
+      && !matchesAnyPattern(probeCommand, this.verificationPatterns)
+      && !looksMutatingShell(probeCommand)
+      // A project-code diagnostic that imports the module under test is how the
+      // model gets new information; whether its output is novel can only be
+      // known after it runs. Do not refuse it at pre-execute solely because the
+      // probe budget is spent: onResult resets the budget for novel output and
+      // keeps counting it for repeated output (G1/G3 still bound repetition).
+      && !looksLikeProjectDiagnostic(probeCommand)) {
       meta.denied = true
-      const command = commandOf(input.arguments)
+      const command = probeCommand
       events.push({
         rule: 'g11',
         action: 'deny',
