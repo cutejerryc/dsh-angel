@@ -113,6 +113,10 @@ export const Config = z.object({
         enabled: z.boolean().default(true),
         maxSteersPerTurn: z.number().default(3),
     }).default({ enabled: true, maxSteersPerTurn: 3 }),
+    g12: z.object({
+        enabled: z.boolean().default(true),
+        maxSteersPerTurn: z.number().default(2),
+    }).default({ enabled: true, maxSteersPerTurn: 2 }),
     g10: z.object({
         enabled: z.boolean().default(false),
         patterns: z.array(z.string()).default([

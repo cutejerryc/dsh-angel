@@ -98,6 +98,10 @@ export const DEFAULT_CONFIG = {
         enabled: true,
         maxSteersPerTurn: 3,
     },
+    g12: {
+        enabled: true,
+        maxSteersPerTurn: 2,
+    },
     g10: {
         enabled: false,
         patterns: DEFAULT_G10_PATTERNS,
@@ -145,6 +149,7 @@ export function resolveConfig(input) {
         g6: mergeRule(DEFAULT_CONFIG.g6, raw.g6),
         g7: mergeRule(DEFAULT_CONFIG.g7, raw.g7),
         g8: mergeRule(DEFAULT_CONFIG.g8, raw.g8),
+        g12: mergeRule(DEFAULT_CONFIG.g12, raw.g12),
         g10: mergeRule(DEFAULT_CONFIG.g10, raw.g10),
         g11: mergeRule(DEFAULT_CONFIG.g11, raw.g11),
         budget: mergeRule(DEFAULT_CONFIG.budget, raw.budget),

@@ -36,3 +36,16 @@
   - `py-bowling`：模型反复把 `_frame_complete`/`_is_complete` 的单投球帧完成条件写反（`len==1` 时应是 strike 才完整），整文件重写 5 次同一缺陷且自检差分脚本写到 `/tmp`（旧 `looksMutatingShell` 因 `=>` 误判为编辑而未计 probe）；已修判据，但模型本身未收敛。
   - `js-transpose`：模型用 `npm test | grep -E "Tests:|×"` / `head` 反复截断输出，丢失 expected/received diff，转置末尾空格规则写错（4–5 failed）；filtered-failure 提示默认关（g11d 开启后模型仍过滤，且总体回归），保留为可选配置。
 - 结论：本轮把社区方案中可机检的非收敛/验证纪律机制落成了代码与单测；它们能约束循环（重复调用 12–23 次/组）与提前止损，但无法补足 1214 小模型本身的算法正确性；对这 5 道边界题，通过与否在采样噪声内波动。仓库默认 `denyProbes:false, filteredFailureNotice:false, postEdit:false`（angelX 的建议优先原则），基准 patch 显式打开 probe 拒绝。
+
+
+## G12：任务书契约守卫（arena 失败轨迹尸检，2026-12-19）
+
+对 arena frontierharness 榜单（25 题 lite，16 个 community harness）及公开轨迹（angelX ds-1214 100 trials、tunc-cli ds-1214 100 trials、arcus ds-1017 100 trials、andorra kimi-k3 100 trials）做失败题对比后，归纳出四条跨 harness 共同盲区，并在 `plugin/src/{contract,messages,config,engine,index}.ts` 实现 `g12`（`plugin/test/g12.test.ts`）：
+
+- **ground-truth-tool**：题面点名 ground truth 工具与精确 flags（如 dna-insert 的 `primer3 oligotm -tp 1 -sc 1 -mv 50 -dv 2 -n 0.8 -d 500`），失败轨迹用自写公式自检（自检 Tm 差 1.3°C，判分器 6.49°C > 5）。G12 在收尾时要求命令/产物中出现该工具名与全部 flags（词边界匹配，避免 `-d` 被 `-dv` 误命中）。
+- **enumerate-all**：题面要求列出全部合法答案（chess-best-move："If there are multiple winning moves, print them all, one per line"），失败轨迹只验证"唯一 mate-in-1"而漏掉 `g2g4`。要求有穷举/枚举证据才放行。
+- **numeric-threshold**：题面给出精度/性能阈值（caffe-cifar-10 ≥45%，实测 0.43；portfolio N=5000 ≥1.2×，实测 1.10×）。要求工作记录中出现该阈值字面量（按最大规模验证并留余量）。
+- **unlabeled-instance**：题面只给单个 example、声明测试视频/输入不可见（video-processing）。要求出现 synthetic/generated/perturbed 等独立实例测试证据。
+- 误报一律放行：无上述句式的普通题面 `parseTaskContract` 返回空；证据匹配宽松（`numeric` 只要数字出现、`enumerate`/`unlabeled` 命中关键词即可）；每个契约每会话最多 steer 一次，`g12.maxSteersPerTurn` 默认 2；`g12.enabled=false` 完全不解析。
+- 同时强化 G7 `differentialSteerText`：要求遍历输入表示轴（color type、bit depth、palette、compression filter、encoding、line endings、ordering），优先用原始库/直接参考答案做独立复核，并构造第二个独立实例（不只测题给的 example）。这对应 pytorch-model-cli（angelX 0/4 ds-1214、arcus 1/4 均因解码/数值路径在少数图片翻类，tunc 4/4 做了 79 个跨位深/色彩类型/滤波器的差分测试）。
+- 单测：插件 80 项（engine 21 + rules 16 + p2 15 + g11 18 + g12 10）全绿；适配器 7 项全绿；`npm run build` 通过。

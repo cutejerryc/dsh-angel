@@ -16,7 +16,8 @@ import { assessTaskComplexity } from './complexity.js';
 import { budgetFinalText, budgetHalfNoResultText, budgetHalfWrittenText, budgetStartText, budgetThreeQuarterText, } from './budget.js';
 import { parseDeliverables } from './deliverables.js';
 import { buildSampleTokens, classifyVerificationCommand } from './differential.js';
-import { NO_EDIT_TEXT, RED_TEXT, REPEAT_WARN_TEXT, SAME_BATCH_TEXT, THRASH_TEXT, UNTESTED_TEXT, assertionFailureSummary, cycleText, differentialSteerText, editThrashText, filteredFailureText, finalMileText, g10DenyText, loopStopFact, missingDeliverablesText, postEditText, probeDeniedText, probeSpiralText, redStreakText, stalledText, stopCheckpointText, unproductiveWarnText, } from './messages.js';
+import { contractKey, hasContractEvidence, parseTaskContract } from './contract.js';
+import { NO_EDIT_TEXT, RED_TEXT, REPEAT_WARN_TEXT, SAME_BATCH_TEXT, THRASH_TEXT, UNTESTED_TEXT, assertionFailureSummary, contractSteerText, cycleText, differentialSteerText, editThrashText, filteredFailureText, finalMileText, g10DenyText, loopStopFact, missingDeliverablesText, postEditText, probeDeniedText, probeSpiralText, redStreakText, stalledText, stopCheckpointText, unproductiveWarnText, } from './messages.js';
 import { canonicalArguments, canonicalCall, compilePatterns, matchesAnyPattern, sha256, stripAnsi, } from './util.js';
 const MUTATING_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multi_edit', 'str_replace']);
 function isEditTool(tool) {
@@ -272,6 +273,11 @@ export class GuardEngine {
     g7SteeredTurn = 0;
     g8SteerTurn = 0;
     g8SteersThisTurn = 0;
+    contractItems = [];
+    contractSteered = new Set();
+    observedContractText = '';
+    g12SteerTurn = 0;
+    g12SteersThisTurn = 0;
     g1HaltPending = false;
     g1HaltCount = 0;
     g1HaltTool = '';
@@ -330,6 +336,8 @@ export class GuardEngine {
             verificationCount: this.verificationCount,
             independentVerificationCount: this.independentVerificationCount,
             g7SteeredTurn: this.g7SteeredTurn,
+            contractItems: this.contractItems.map((item) => ({ kind: item.kind, tokens: [...item.tokens], quote: item.quote })),
+            contractSteered: [...this.contractSteered],
             stepLimit: this.stepLimit,
             baseStepLimit: this.cfg.g3.stepLimit,
             complexityScore: this.complexityScore,
@@ -362,6 +370,8 @@ export class GuardEngine {
                 this.lastDenySignature = '';
                 this.g8SteerTurn = 0;
                 this.g8SteersThisTurn = 0;
+                this.g12SteerTurn = 0;
+                this.g12SteersThisTurn = 0;
                 this.g1HaltPending = false;
                 this.probeStreak = 0;
                 this.finalMileSent = false;
@@ -382,6 +392,7 @@ export class GuardEngine {
         this.taskText = text ?? '';
         this.sampleTokens = buildSampleTokens(this.taskText);
         this.deliverables = parseDeliverables(this.taskText);
+        this.contractItems = this.cfg.g12.enabled ? parseTaskContract(this.taskText) : [];
         const events = [];
         if (this.cfg.g3.enabled && this.cfg.g3.adaptive.enabled) {
             const assessment = assessTaskComplexity(this.taskText, this.deliverables, this.cfg.g3.stepLimit, this.cfg.g3.adaptive);
@@ -708,6 +719,24 @@ export class GuardEngine {
             && matchesAnyPattern(command, this.verificationPatterns);
         const stateChangeCall = tool === 'bash' && command.length > 0
             && matchesAnyPattern(command, this.stateChangePatterns);
+        if (!denied && this.cfg.g12.enabled && this.contractItems.length > 0) {
+            const parts = [];
+            if (command.length > 0)
+                parts.push(command);
+            if (editTool) {
+                for (const key of ['content', 'new_string', 'patch', 'input', 'file_text']) {
+                    const value = args?.[key];
+                    if (typeof value === 'string')
+                        parts.push(value);
+                }
+            }
+            if (parts.length > 0) {
+                const addition = parts.join('\n');
+                const room = 200000 - this.observedContractText.length;
+                if (room > 0)
+                    this.observedContractText += '\n' + addition.slice(0, room);
+            }
+        }
         this.history.push({
             seq: meta.seq,
             sigHash: meta.sigHash,
@@ -1279,7 +1308,7 @@ export class GuardEngine {
         return { checked, reasons };
     }
     onTurnStopping(turn) {
-        if (!this.cfg.g4.enabled && !this.cfg.g7.enabled && !this.cfg.g8.enabled) {
+        if (!this.cfg.g4.enabled && !this.cfg.g7.enabled && !this.cfg.g8.enabled && !this.cfg.g12.enabled) {
             return { facts: [], events: [] };
         }
         const events = [];
@@ -1304,6 +1333,46 @@ export class GuardEngine {
                     turn,
                     step: this.step,
                     details: { kind: 'missing-deliverables', missing, steerIndex: this.g8SteersThisTurn },
+                });
+            }
+        }
+        if (this.cfg.g12.enabled && this.contractItems.length > 0) {
+            if (this.g12SteerTurn !== turn) {
+                this.g12SteerTurn = turn;
+                this.g12SteersThisTurn = 0;
+            }
+            const unmet = [];
+            for (const item of this.contractItems) {
+                const key = contractKey(item);
+                if (this.contractSteered.has(key))
+                    continue;
+                if (hasContractEvidence(item, this.observedContractText)) {
+                    this.contractSteered.add(key);
+                    continue;
+                }
+                if (this.g12SteersThisTurn >= Math.max(1, this.cfg.g12.maxSteersPerTurn))
+                    break;
+                this.contractSteered.add(key);
+                this.g12SteersThisTurn += 1;
+                unmet.push(item);
+            }
+            if (unmet.length > 0) {
+                sections.push(contractSteerText(unmet));
+                for (const item of unmet)
+                    factKinds.push(`contract-${item.kind}`);
+                events.push({
+                    rule: 'g12',
+                    action: 'steer',
+                    tool: '',
+                    sigHash: '',
+                    count: unmet.length,
+                    turn,
+                    step: this.step,
+                    details: {
+                        kind: 'contract-steer',
+                        contracts: unmet.map((item) => ({ kind: item.kind, tokens: item.tokens, number: item.number, quote: item.quote })),
+                        steerIndex: this.g12SteersThisTurn,
+                    },
                 });
             }
         }

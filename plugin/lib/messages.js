@@ -109,9 +109,36 @@ export function differentialSteerText(minVariedInputs) {
     return [
         'DIFFERENTIAL VERIFICATION REQUIRED BEFORE FINISHING. Every verification command you ran so far only used inputs from the task statement or the provided sample tests.',
         'A check that replays only the provided sample can pass while the delivered artifact is still wrong on other inputs (a grader may test many generated inputs beyond the sample).',
-        `Before you claim completion, run a differential test now: (1) generate at least ${varied} new inputs that differ from the task examples — include a boundary case, an oversized or large case, and a counterexample edge case; (2) compute the expected result along a review path independent of your implementation (for example, a small direct brute-force reference implementation or hand calculation); (3) compare the delivered artifact's output against that reference on every generated input and fix any mismatch.`,
+        `Before you claim completion, run a differential test now: (1) generate at least ${varied} new inputs that differ from the task examples — include a boundary case, an oversized or large case, and a counterexample edge case; when the input is a file format, also vary the representation axes the sample does not show (for example color type, bit depth, palette, compression filter, encoding, line endings, or ordering); (2) compute the expected result along a review path independent of your implementation, preferring the original library or a small direct brute-force reference implementation over a re-implementation of your own parser; (3) compare the delivered artifact's output against that reference on every generated input and fix any mismatch.`,
+        'Do not test only the one example instance the task provides: construct a second, distinct instance and confirm the delivered artifact works there too.',
         'Only finish after the delivered artifact and the independent reference agree on all of those varied inputs.',
     ].join('\n');
+}
+export function contractSteerText(items) {
+    const lines = [
+        'TASK CONTRACT CHECK BEFORE FINISHING. The task statement contains explicit requirements that your session has not yet shown evidence of satisfying:',
+    ];
+    let index = 1;
+    for (const item of items) {
+        if (item.kind === 'ground-truth-tool') {
+            lines.push(`${index}. The task names a specific ground-truth tool or flags (${item.tokens.join(' ')}; task text: "${item.quote}"). Run that exact tool with those exact flags on the final artifact and use its output as the value you report; do not substitute your own formula, defaults, or re-implementation.`);
+        }
+        else if (item.kind === 'enumerate-all') {
+            lines.push(`${index}. The task asks for every valid answer ("${item.quote}"). Enumerate the complete solution set with an exhaustive search and check that no qualifying item is missing; do not stop after the first answer you find.`);
+        }
+        else if (item.kind === 'numeric-threshold') {
+            lines.push(`${index}. The task sets a numeric threshold (${item.number}; task text: "${item.quote}"). Measure the delivered artifact against that exact threshold at the largest scale the task allows, with a safety margin, and report the measured value; a pass on a smaller default case is not enough.`);
+        }
+        else if (item.kind === 'unlabeled-instance') {
+            lines.push(`${index}. The task says the grader will use inputs or examples you cannot see ("${item.quote}"). Do not calibrate only on the one provided example: generate distinct synthetic or perturbed test instances, run the delivered artifact on them, and confirm the result is stable against small definitional and measurement differences.`);
+        }
+        else {
+            lines.push(`${index}. "${item.quote}"`);
+        }
+        index += 1;
+    }
+    lines.push('Address every item above, then finish with the verified result.');
+    return lines.join('\n');
 }
 export function missingDeliverablesText(missing) {
     const list = missing.map((path) => `- ${path}`).join('\n');
