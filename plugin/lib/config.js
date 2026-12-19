@@ -84,6 +84,8 @@ export const DEFAULT_CONFIG = {
         patterns: DEFAULT_VERIFICATION_PATTERNS,
         requirePriorFailure: true,
         assertions: [],
+        verifyAfterEdit: false,
+        verifyGateMaxBlocks: 2,
     },
     g6: {
         enabled: true,
@@ -117,6 +119,9 @@ export const DEFAULT_CONFIG = {
         editThrashCooldown: 2,
         redStreak: 3,
         finalMileSteps: 4,
+        rewriteGuard: false,
+        rewriteLimit: 2,
+        rewriteSimilarity: 0.9,
     },
     budget: {
         enabled: false,
@@ -128,6 +133,13 @@ export const DEFAULT_CONFIG = {
         minPassRun: 6,
         minTotalPassEntries: 8,
         minSavedBytes: 384,
+    },
+    contextDedupe: {
+        enabled: false,
+        minBytes: 200,
+        minRepeats: 3,
+        maxBytes: 262144,
+        maxEntries: 64,
     },
 };
 function mergeRule(defaults, input) {
@@ -154,5 +166,6 @@ export function resolveConfig(input) {
         g11: mergeRule(DEFAULT_CONFIG.g11, raw.g11),
         budget: mergeRule(DEFAULT_CONFIG.budget, raw.budget),
         smartFold: mergeRule(DEFAULT_CONFIG.smartFold, raw.smartFold),
+        contextDedupe: mergeRule(DEFAULT_CONFIG.contextDedupe, raw.contextDedupe),
     };
 }

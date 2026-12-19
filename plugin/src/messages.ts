@@ -51,6 +51,37 @@ export const UNTESTED_TEXT = [
   'A real verifier attempt, even when red or unavailable, is sufficient evidence for an honest blocker report.',
 ].join('\n')
 
+export function verifyAfterEditText(file: string, command: string | null): string {
+  return [
+    `EDIT LANDED IN ${file}. VERIFY THIS CHANGE BEFORE EDITING AGAIN OR FINISHING.`,
+    command
+      ? `Run the project verifier now without a display pipe: \`${command}\`.`
+      : 'Run the smallest relevant project verifier now (for example pytest -q, npm test, or go test ./...) from the project entry point.',
+    'Read the real failure diagnostic, then make the next change only after this verification attempt. A green verification ends the turn; a red or broken attempt is recorded honestly so you can fix the code and verify again.',
+    'While this edit is unverified the harness will refuse another edit (up to its configured block budget) and will not let the turn finish.',
+  ].join('\n')
+}
+
+export function verifyEditBlockedText(file: string, command: string | null, blocks: number): string {
+  return [
+    `VERIFY BEFORE EDITING AGAIN: the previous change is still unverified, so this edit to ${file} was refused and did not run (block ${blocks}).`,
+    command
+      ? `Run the project verifier now: \`${command}\`.`
+      : 'Run the smallest relevant project verifier now (for example pytest -q, npm test, or go test ./...) from the project entry point.',
+    'Do not continue rewriting code from memory. Inspect the verifier output, then edit again with that evidence.',
+  ].join('\n')
+}
+
+export function rewriteGuardText(file: string, count: number, limit: number, reason: 'limit' | 'similarity'): string {
+  return [
+    reason === 'similarity'
+      ? `BLIND WHOLE-FILE REWRITE REFUSED: the new write to ${file} is essentially the same content as the previous write (${count} full-file write${count === 1 ? '' : 's'} since the last green verification; configured limit ${limit}).`
+      : `BLIND WHOLE-FILE REWRITE REFUSED: ${count} full-file writes to ${file} since the last green verification already reached the configured limit (${limit}).`,
+    'Do not replace the whole file from memory again. Use `edit` for a focused change, or run the project verifier/diagnostic first and read its concrete failure before changing code.',
+    'The previous write was left unchanged; edit is never blocked by this guard.',
+  ].join('\n')
+}
+
 export const NO_EDIT_TEXT = [
   'NO WORKSPACE MUTATION. You claimed progress or completion but no source file was changed this turn.',
   'If the bug is real, make the smallest edit to the target source file.',
@@ -102,6 +133,22 @@ export function stalledText(streak: number, lastConclusion: string): string {
   return [
     `UNPRODUCTIVE LIMIT REACHED: ${streak} consecutive tool calls produced no verifiable progress; the last verifier result was: ${lastConclusion}.`,
     'The harness has stopped this step sequence. Summarize what you know and what is unresolved, or if you have a concrete next fix, state it and make that single change.',
+  ].join('\n')
+}
+
+export function haltTurnText(tool: string, count: number): string {
+  return [
+    `STOP NOW — THE HARNESS HALTED THIS TURN after refusing a repeated ${tool} call (${count} identical calls in a row).`,
+    'Do not call any more tools. Reply with a short final answer that states what you verified, the concrete blocker that stopped your approach, and any unresolved risk.',
+    'If you call another tool, the harness will refuse it and end the turn without another retry.',
+  ].join('\n')
+}
+
+export function stalledStopText(streak: number, lastConclusion: string): string {
+  return [
+    `STOP NOW — THE HARNESS HALTED THIS TURN after ${streak} unproductive tool calls (last verifier result: ${lastConclusion}).`,
+    'Do not call any more tools. Reply with a short honest final answer: what changed, what you verified, and the concrete blocker or remaining risk.',
+    'If you call another tool, the harness will refuse it and end the turn without another retry.',
   ].join('\n')
 }
 

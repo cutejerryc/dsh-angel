@@ -93,6 +93,8 @@ export const Config = z.object({
       pattern: z.string(),
       equals: z.string(),
     })).default([]),
+    verifyAfterEdit: z.boolean().default(false),
+    verifyGateMaxBlocks: z.number().default(2),
   }).default({
     enabled: true,
     patterns: [
@@ -111,6 +113,8 @@ export const Config = z.object({
     ],
     requirePriorFailure: true,
     assertions: [],
+    verifyAfterEdit: false,
+    verifyGateMaxBlocks: 2,
   }),
   g6: z.object({
     enabled: z.boolean().default(true),
@@ -162,6 +166,9 @@ export const Config = z.object({
     editThrashCooldown: z.number().default(2),
     redStreak: z.number().default(3),
     finalMileSteps: z.number().default(4),
+    rewriteGuard: z.boolean().default(false),
+    rewriteLimit: z.number().default(2),
+    rewriteSimilarity: z.number().default(0.9),
   }).default({
     enabled: true,
     probeStreak: 8,
@@ -172,6 +179,9 @@ export const Config = z.object({
     editThrashCooldown: 2,
     redStreak: 3,
     finalMileSteps: 4,
+    rewriteGuard: false,
+    rewriteLimit: 2,
+    rewriteSimilarity: 0.9,
   }),
   budget: z.object({
     enabled: z.boolean().default(false),
@@ -184,6 +194,13 @@ export const Config = z.object({
     minTotalPassEntries: z.number().default(8),
     minSavedBytes: z.number().default(384),
   }).default({ enabled: false, minPassRun: 6, minTotalPassEntries: 8, minSavedBytes: 384 }),
+  contextDedupe: z.object({
+    enabled: z.boolean().default(false),
+    minBytes: z.number().default(200),
+    minRepeats: z.number().default(3),
+    maxBytes: z.number().default(262144),
+    maxEntries: z.number().default(64),
+  }).default({ enabled: false, minBytes: 200, minRepeats: 3, maxBytes: 262144, maxEntries: 64 }),
 })
 
 function resultInfo(result: any): ToolResultInfo {
@@ -225,7 +242,11 @@ export function apply(ctx: Context, rawConfig?: ConfigInput): void {
   }
 
   const engines = new WeakMap<object, GuardEngine>()
-  const callMetas = new WeakMap<object, CallMeta & { observed?: boolean; notices?: Notice[] }>()
+  const callMetas = new WeakMap<object, CallMeta & {
+    observed?: boolean
+    notices?: Notice[]
+    dedupe?: { text: string; savedBytes: number }
+  }>()
 
   function engineFor(agent: object): GuardEngine {
     let engine = engines.get(agent)
@@ -281,12 +302,26 @@ export function apply(ctx: Context, rawConfig?: ConfigInput): void {
           engine.onUserMessage()
         }
       }
-      const rejectEvent = engine.preStepReject()
-      if (rejectEvent) {
-        logEvents([rejectEvent], payload.agent, payload.turn, payload.step)
-        return { kind: 'reject' }
-      }
       if (decision?.kind === 'enter') {
+        const stop = engine.preStepStop()
+        if (stop) {
+          logEvents([stop.event], payload.agent, payload.turn, payload.step)
+          // A hard reject is only the fallback when the model ignored the
+          // first graceful STOP steer. The normal path appends an instruction
+          // to the approved step so the model can finish with a final answer
+          // and the headless run exits normally (exit 0).
+          if (stop.hard) return { kind: 'reject' }
+          const stopMessage = createUserMessage({
+            content: [{ type: 'text', text: stop.text ?? '' }],
+            source: {
+              kind: 'dsh-angel-halt',
+              form: 'notice',
+              summary: `halt: ${stop.event.rule} ${String(stop.event.details?.kind ?? '')}`,
+            },
+          })
+          const messages = Array.isArray(decision.messages) ? decision.messages : []
+          return { ...decision, messages: [...messages, stopMessage] }
+        }
         const budget = engine.budgetCheck()
         if (budget) {
           logEvents([budget.event], payload.agent, payload.turn, payload.step)
@@ -330,6 +365,7 @@ export function apply(ctx: Context, rawConfig?: ConfigInput): void {
     logEvents(out.events, exec.agent, meta.turn, meta.step)
     meta.observed = true
     meta.notices = out.notices
+    meta.dedupe = out.dedupe
     if (out.conclude && !result?.isError) {
       if (typeof exec.concludeTurn === 'function') exec.concludeTurn()
       // A fresh object bypasses the pipeline's canonical-result cache so the
@@ -392,6 +428,11 @@ export function apply(ctx: Context, rawConfig?: ConfigInput): void {
           decision = { ...decision, content: [{ type: 'text', text: fold.text }] }
         }
       }
+    }
+    if (meta.dedupe && decision?.kind === 'accept' && !Object.hasOwn(decision, 'value')) {
+      // Replace only this just-produced tail result; the earlier full copy is
+      // left untouched in the durable conversation, so the cached prefix stays stable.
+      decision = { ...decision, content: [{ type: 'text', text: meta.dedupe.text }] }
     }
     return decision
   })

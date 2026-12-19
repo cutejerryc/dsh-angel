@@ -22,6 +22,7 @@ export interface DshEvent {
   status?: string
   reason?: { kind?: string }
   message?: string
+  turn?: number
 }
 
 export interface AccountingSnapshot {
@@ -32,6 +33,8 @@ export interface AccountingSnapshot {
   completion: number
   reasoning: number
   total: number
+  /** Terminal status turn_end reason kind from `dsh --json` (e.g. completed, blocked, error). */
+  turnEndKind: string | null
 }
 
 export class Accounting {
@@ -42,8 +45,13 @@ export class Accounting {
   private completion = 0
   private reasoning = 0
   private total = 0
+  private turnEndKind: string | null = null
 
   observe(ev: DshEvent): void {
+    if (ev.type === 'status' && ev.phase === 'turn_end') {
+      this.turnEndKind = ev.reason?.kind ?? null
+      return
+    }
     if (ev.type === 'status' && ev.phase === 'step_end') {
       this.steps += 1
       if (ev.usage) {
@@ -67,6 +75,7 @@ export class Accounting {
       completion: this.completion,
       reasoning: this.reasoning,
       total: this.total,
+      turnEndKind: this.turnEndKind,
     }
   }
 }

@@ -61,6 +61,19 @@ export interface SmartFoldConfig {
   minSavedBytes: number
 }
 
+export interface ContextDedupeConfig {
+  /** P2 tail-only receipting: replace later byte-identical read-only tool results with a short receipt. */
+  enabled: boolean
+  /** Results smaller than this many bytes are kept unchanged (default 200, per the angelX mechanism). */
+  minBytes: number
+  /** Number of identical occurrences before receipting starts; the first full copy always stays in history. */
+  minRepeats: number
+  /** Skip tracking results larger than this many bytes so exact-content collision checks stay bounded. */
+  maxBytes: number
+  /** Maximum number of distinct tracked read-only results per session. */
+  maxEntries: number
+}
+
 // G11: non-convergence circuit breaker.
 export interface G11Config {
   enabled: boolean
@@ -85,6 +98,12 @@ export interface G11Config {
   redStreak: number
   /** Emit the FINAL_MILE advisory this many steps before the effective step limit. */
   finalMileSteps: number
+  /** Refuse blind whole-file `write` rewrites after repeated writes since the last green verification. */
+  rewriteGuard: boolean
+  /** Number of successful full-file writes since green allowed before the rewrite gate engages. */
+  rewriteLimit: number
+  /** Line-set Jaccard similarity at or above which a repeated `write` is considered the same content (0..1). */
+  rewriteSimilarity: number
 }
 
 export interface GuardConfig {
@@ -119,6 +138,14 @@ export interface GuardConfig {
     patterns: string[]
     requirePriorFailure: boolean
     assertions: ValueAssertion[]
+    /**
+     * P1 write-then-verify gate: after a successful edit, require one verifier
+     * attempt before another edit or a finish, and let an exit-0 verifier end
+     * the turn even on its first green run. Off by default.
+     */
+    verifyAfterEdit: boolean
+    /** Maximum consecutive edit denials from the P1 gate per edit; prevents a deadlock. */
+    verifyGateMaxBlocks: number
   }
   g6: {
     enabled: boolean
@@ -141,6 +168,7 @@ export interface GuardConfig {
   g11: G11Config
   budget: BudgetConfig
   smartFold: SmartFoldConfig
+  contextDedupe: ContextDedupeConfig
 }
 
 export interface ConfigInput {
@@ -159,6 +187,7 @@ export interface ConfigInput {
   g11?: Partial<G11Config>
   budget?: Partial<BudgetConfig>
   smartFold?: Partial<SmartFoldConfig>
+  contextDedupe?: Partial<ContextDedupeConfig>
 }
 
 export const DEFAULT_VERIFICATION_PATTERNS = [
@@ -235,6 +264,8 @@ export const DEFAULT_CONFIG: GuardConfig = {
     patterns: DEFAULT_VERIFICATION_PATTERNS,
     requirePriorFailure: true,
     assertions: [],
+    verifyAfterEdit: false,
+    verifyGateMaxBlocks: 2,
   },
   g6: {
     enabled: true,
@@ -268,6 +299,9 @@ export const DEFAULT_CONFIG: GuardConfig = {
     editThrashCooldown: 2,
     redStreak: 3,
     finalMileSteps: 4,
+    rewriteGuard: false,
+    rewriteLimit: 2,
+    rewriteSimilarity: 0.9,
   },
   budget: {
     enabled: false,
@@ -279,6 +313,13 @@ export const DEFAULT_CONFIG: GuardConfig = {
     minPassRun: 6,
     minTotalPassEntries: 8,
     minSavedBytes: 384,
+  },
+  contextDedupe: {
+    enabled: false,
+    minBytes: 200,
+    minRepeats: 3,
+    maxBytes: 262144,
+    maxEntries: 64,
   },
 }
 
@@ -310,5 +351,6 @@ export function resolveConfig(input: ConfigInput | undefined): GuardConfig {
     g11: mergeRule(DEFAULT_CONFIG.g11, raw.g11),
     budget: mergeRule(DEFAULT_CONFIG.budget, raw.budget),
     smartFold: mergeRule(DEFAULT_CONFIG.smartFold, raw.smartFold),
+    contextDedupe: mergeRule(DEFAULT_CONFIG.contextDedupe, raw.contextDedupe),
   }
 }

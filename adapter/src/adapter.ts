@@ -200,10 +200,16 @@ export async function runCli(argv: string[], env: NodeJS.ProcessEnv = process.en
           errMsg = `dsh-angel-adapter: 运行时限 ${formatDuration(flags.timeoutMs)} 到，终止 dsh`
         }
       } else if (exitCode !== 0) {
-        term = 'error'
-        if (signal) {
+        if (snap.turnEndKind === 'blocked') {
+          // DSH headless emits a durable `turn_end: blocked` and exits 1 when
+          // an agent/pre-step listener returns {kind:'reject'} (the hard-halt
+          // fallback). That is a deliberate guard outcome, not a process error.
+          term = 'guard-blocked'
+        } else if (signal) {
+          term = 'error'
           errMsg = `dsh 进程被信号终止: ${signal}; stderr: ${tail(stderrText, 2000)}`
         } else {
+          term = 'error'
           errMsg = `dsh 退出码非零: exit status ${exitCode}; stderr: ${tail(stderrText, 2000)}`
         }
       }
@@ -221,7 +227,7 @@ export async function runCli(argv: string[], env: NodeJS.ProcessEnv = process.en
       process.stdout.write(
         `dsh-angel-adapter: task=${basename(flags.receiptsDir)} terminated_by=${term} steps=${snap.steps} calls=${snap.modelCalls} prompt=${snap.prompt} cached=${snap.cached} output=${snap.completion}\n`,
       )
-      resolveExit(term === 'completed' ? 0 : term === 'budget' ? 2 : 1)
+      resolveExit(term === 'completed' || term === 'guard-blocked' ? 0 : term === 'budget' ? 2 : 1)
     }
 
     child.on('error', (error) => finish(null, null, error))

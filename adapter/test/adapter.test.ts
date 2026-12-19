@@ -170,3 +170,47 @@ test('adapter refuses to start when a real-looking key is in its environment', a
   const code = await runCli(['run', '--task', 'x.yaml'], { DEEPSEEK_API_KEY: 'sk-not-a-placeholder' })
   assert.equal(code, 2)
 })
+
+test('adapter termination: durable turn_end blocked is guard-blocked (exit 0), a plain nonzero exit stays error (exit 1)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'dsh-angel-termination-'))
+  const promptPath = join(root, 'prompt.md')
+  writeFileSync(promptPath, 'PROMPT', 'utf8')
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec, DEEPSEEK_API_KEY: PLACEHOLDER }
+  async function runCase(name: string, scriptBody: string, exitCode: number) {
+    const dir = join(root, name)
+    const ws = join(dir, 'ws')
+    const receipts = join(dir, 'receipts')
+    mkdirSync(ws, { recursive: true })
+    const taskPath = join(dir, 'task.yaml')
+    writeFileSync(taskPath, `prompt_file: "${promptPath}"\nbudget: { turns: 10 }\n`, 'utf8')
+    const script = join(dir, 'fake.mjs')
+    writeFileSync(script, scriptBody, 'utf8')
+    const cmd = join(dir, 'fake.cmd')
+    writeFileSync(cmd, `@echo off\r\nnode "${script}" %*\r\n`, 'utf8')
+    const code = await runCli([
+      'run', '--task', taskPath, '--workspace', ws, '--receipts-dir', receipts,
+      '--dsh', cmd, '--timeout', '60s',
+    ], env)
+    return { code, receipt: JSON.parse(readFileSync(join(receipts, 'receipt.json'), 'utf8')) }
+  }
+
+  const blockedScript = [
+    "process.stdout.write(JSON.stringify({ type: 'status', phase: 'step_end', usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 } }) + '\\n')",
+    "process.stdout.write(JSON.stringify({ type: 'status', phase: 'turn_end', turn: 1, reason: { kind: 'blocked' } }) + '\\n')",
+    'process.exitCode = 1',
+  ].join('\n')
+  const blocked = await runCase('blocked', blockedScript, 1)
+  assert.equal(blocked.code, 0)
+  assert.equal(blocked.receipt.terminated_by, 'guard-blocked')
+  assert.equal(blocked.receipt.turns_used, 1)
+  assert.equal(blocked.receipt.error, undefined)
+
+  const errorScript = [
+    "process.stdout.write(JSON.stringify({ type: 'status', phase: 'step_end', usage: { inputTokens: 5, outputTokens: 2, totalTokens: 7 } }) + '\\n')",
+    'process.exitCode = 1',
+  ].join('\n')
+  const failed = await runCase('error', errorScript, 1)
+  assert.equal(failed.code, 1)
+  assert.equal(failed.receipt.terminated_by, 'error')
+  assert.match(failed.receipt.error, /退出码非零/)
+})

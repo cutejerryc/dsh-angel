@@ -17,7 +17,7 @@ import { budgetFinalText, budgetHalfNoResultText, budgetHalfWrittenText, budgetS
 import { parseDeliverables } from './deliverables.js';
 import { buildSampleTokens, classifyVerificationCommand } from './differential.js';
 import { contractKey, hasContractEvidence, parseTaskContract } from './contract.js';
-import { NO_EDIT_TEXT, RED_TEXT, REPEAT_WARN_TEXT, SAME_BATCH_TEXT, THRASH_TEXT, UNTESTED_TEXT, assertionFailureSummary, contractSteerText, cycleText, differentialSteerText, editThrashText, filteredFailureText, finalMileText, g10DenyText, loopStopFact, missingDeliverablesText, postEditText, probeDeniedText, probeSpiralText, redStreakText, stalledText, stopCheckpointText, unproductiveWarnText, } from './messages.js';
+import { NO_EDIT_TEXT, RED_TEXT, REPEAT_WARN_TEXT, SAME_BATCH_TEXT, THRASH_TEXT, UNTESTED_TEXT, assertionFailureSummary, contractSteerText, cycleText, differentialSteerText, editThrashText, filteredFailureText, finalMileText, g10DenyText, haltTurnText, loopStopFact, missingDeliverablesText, postEditText, probeDeniedText, probeSpiralText, redStreakText, rewriteGuardText, stalledText, stalledStopText, stopCheckpointText, unproductiveWarnText, verifyAfterEditText, verifyEditBlockedText, } from './messages.js';
 import { canonicalArguments, canonicalCall, compilePatterns, matchesAnyPattern, sha256, stripAnsi, } from './util.js';
 const MUTATING_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multi_edit', 'str_replace']);
 function isEditTool(tool) {
@@ -101,11 +101,21 @@ export function hasDisplayFilter(command) {
 // when a configured G9 value assertion passed on its output.
 export function verificationStatusMasked(command) {
     const masked = maskQuotedSpans(stripHeredocBodies(command));
-    if (/(?<!\|)\|(?!\|)/.test(masked))
+    // A newline starts a new shell command just like `;`: `pytest -q\nrm tmp`
+    // takes its exit status from `rm`, not from pytest. Ignore blank/comment
+    // lines and trailing newlines so a plain single verifier is not flagged.
+    const withoutComments = masked.split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#'))
+        .join('\n');
+    if (/[\n;]\s*[^\s#]/.test(withoutComments))
         return true;
     if (/\|\|/.test(masked))
         return true;
-    if (/;\s*\S/.test(masked))
+    if (/(?<!\|)\|(?!\|)/.test(masked))
+        return true;
+    const withoutRedirects = masked.replace(/\d*>&\d+/g, ' ');
+    if (/(?<!&)&(?![&])/.test(withoutRedirects))
         return true;
     return false;
 }
@@ -238,6 +248,62 @@ const VOLATILE_ADDRESS = /0x[0-9a-fA-F]{6,16}\b/g;
 export function normalizeResultForFingerprint(text) {
     return text.replace(VOLATILE_ADDRESS, '0xADDR');
 }
+function normalizedRewriteText(text) {
+    return text.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim();
+}
+function multisetJaccard(left, right) {
+    if (left.length === 0 && right.length === 0)
+        return 1;
+    if (left.length === 0 || right.length === 0)
+        return 0;
+    const counts = new Map();
+    for (const item of left)
+        counts.set(item, (counts.get(item) ?? 0) + 1);
+    let intersection = 0;
+    for (const item of right) {
+        const count = counts.get(item) ?? 0;
+        if (count > 0) {
+            intersection += 1;
+            counts.set(item, count - 1);
+        }
+    }
+    return intersection / (left.length + right.length - intersection);
+}
+function shingleJaccard(left, right, width = 4) {
+    const a = left.slice(0, 20000);
+    const b = right.slice(0, 20000);
+    if (a.length < width || b.length < width)
+        return a === b ? 1 : 0;
+    const shingles = (text) => {
+        const out = new Set();
+        for (let i = 0; i <= text.length - width; i += 1)
+            out.add(text.slice(i, i + width));
+        return out;
+    };
+    const sa = shingles(a);
+    const sb = shingles(b);
+    let intersection = 0;
+    for (const item of sa)
+        if (sb.has(item))
+            intersection += 1;
+    const union = sa.size + sb.size - intersection;
+    return union === 0 ? 1 : intersection / union;
+}
+/**
+ * P3 rewrite similarity: line multiset Jaccard catches a large file rewritten
+ * with a tiny diff; character 4-gram Jaccard still catches tiny one-line files.
+ */
+export function rewriteSimilarity(previous, next) {
+    const a = normalizedRewriteText(previous);
+    const b = normalizedRewriteText(next);
+    if (a === b)
+        return 1;
+    if (!a || !b)
+        return 0;
+    const aLines = a.split('\n').map((line) => line.trim()).filter(Boolean);
+    const bLines = b.split('\n').map((line) => line.trim()).filter(Boolean);
+    return Math.max(multisetJaccard(aLines, bLines), shingleJaccard(a, b));
+}
 function summarizeTest(text, outcome, exitCode) {
     const clean = stripAnsi(text);
     const counts = [];
@@ -290,6 +356,18 @@ export class GuardEngine {
     finalMileSent = false;
     filteredFailureAdvised = new Set();
     postEditSent = false;
+    // P1 write-then-verify gate and P3 blind whole-file rewrite guard.
+    verificationPending = false;
+    verifyGateBlocks = 0;
+    verifySteerTurn = 0;
+    lastVerificationCommand = null;
+    lastEditedFile = '';
+    writeCountsSinceGreen = new Map();
+    lastWriteContent = new Map();
+    writeVerifiedSinceLastWrite = new Set();
+    // P2 tail-only duplicate read-only result receipting.
+    readResultBuckets = new Map();
+    readResultEntryCount = 0;
     editedThisTurn = false;
     editedSinceTest = false;
     nonVerificationSinceEdit = 0;
@@ -327,6 +405,7 @@ export class GuardEngine {
     g1HaltCount = 0;
     g1HaltTool = '';
     g1HaltSigHash = '';
+    softHaltSent = false;
     constructor(input, deps = {}) {
         this.cfg = resolveConfig(input);
         this.verificationPatterns = compilePatterns(this.cfg.g5.patterns);
@@ -391,6 +470,11 @@ export class GuardEngine {
             probeStreak: this.probeStreak,
             editsSinceVerification: Object.fromEntries(this.editsSinceVerification),
             finalMileSent: this.finalMileSent,
+            verificationPending: this.verificationPending,
+            verifyGateBlocks: this.verifyGateBlocks,
+            lastVerificationCommand: this.lastVerificationCommand,
+            writeCountsSinceGreen: Object.fromEntries(this.writeCountsSinceGreen),
+            writeVerifiedSinceLastWrite: [...this.writeVerifiedSinceLastWrite],
         };
     }
     setStep(turn, step) {
@@ -422,6 +506,11 @@ export class GuardEngine {
                 this.finalMileSent = false;
                 this.filteredFailureAdvised.clear();
                 this.postEditSent = false;
+                this.verificationPending = false;
+                this.verifyGateBlocks = 0;
+                this.verifySteerTurn = 0;
+                this.lastEditedFile = '';
+                this.softHaltSent = false;
             }
             this.turn = turn;
         }
@@ -480,6 +569,10 @@ export class GuardEngine {
         this.probeResultHashes.clear();
         this.filteredFailureAdvised.clear();
         this.postEditSent = false;
+        this.verificationPending = false;
+        this.verifyGateBlocks = 0;
+        this.verifySteerTurn = 0;
+        this.softHaltSent = false;
     }
     missingDeliverables() {
         if (!this.cfg.g8.enabled)
@@ -610,6 +703,36 @@ export class GuardEngine {
             details: { kind: 'stalled-reject', step: this.step, lastVerifier: this.lastVerificationSummary },
         };
     }
+    /**
+     * P4: turn-ending events are delivered as a normal assistant-step instruction
+     * first instead of returning `{kind:'reject'}` from `agent/pre-step`.
+     * DSH treats reject as a blocked turn and headless exits 1; a steer lets the
+     * model emit its final answer normally (exit 0). If the model ignores the
+     * first STOP instruction, the next pending halt is a hard reject and the
+     * adapter classifies the explicit `turn_end: blocked` reason separately from
+     * a process failure.
+     */
+    preStepStop() {
+        const event = this.preStepReject();
+        if (!event)
+            return null;
+        const hard = this.softHaltSent;
+        this.softHaltSent = true;
+        const details = { ...(event.details ?? {}), stopMode: hard ? 'reject' : 'steer' };
+        const nextEvent = { ...event, details };
+        if (hard)
+            return { event: nextEvent, hard: true };
+        if (event.rule === 'g1') {
+            return {
+                event: nextEvent,
+                text: haltTurnText(event.tool || 'tool', event.count),
+            };
+        }
+        return {
+            event: nextEvent,
+            text: stalledStopText(event.count, this.lastVerificationSummary),
+        };
+    }
     preExecute(input) {
         this.seq += 1;
         const signature = canonicalCall(input.tool, input.arguments);
@@ -671,7 +794,7 @@ export class GuardEngine {
             this.consecutive = { sigHash, count: 1 };
         const count = this.consecutive.count;
         if (!this.cfg.g1.enabled)
-            return { decision: 'allow', meta, events };
+            return this.applyEditGates(input, meta, sigHash, events);
         if (count >= this.cfg.g1.consecutiveDeny) {
             meta.denied = true;
             this.lastDenySeq = meta.seq;
@@ -743,6 +866,185 @@ export class GuardEngine {
                 };
             }
         }
+        return this.applyEditGates(input, meta, sigHash, events);
+    }
+    editPathOf(args) {
+        for (const key of ['file_path', 'path', 'file']) {
+            if (typeof args?.[key] === 'string' && args[key].trim().length > 0)
+                return args[key];
+        }
+        return '';
+    }
+    editContentOf(args) {
+        return typeof args?.content === 'string' ? args.content : null;
+    }
+    suggestedVerificationCommand() {
+        if (this.lastVerificationCommand)
+            return this.lastVerificationCommand;
+        const candidates = [
+            ['pyproject.toml', 'pytest -q'],
+            ['pytest.ini', 'pytest -q'],
+            ['tox.ini', 'pytest -q'],
+            ['setup.cfg', 'pytest -q'],
+            ['package.json', 'npm test'],
+            ['go.mod', 'go test ./...'],
+            ['Cargo.toml', 'cargo test'],
+        ];
+        for (const [file, command] of candidates) {
+            if (this.fileExists(file))
+                return command;
+        }
+        return null;
+    }
+    observeReadOnlyResult(meta, tool, text, events) {
+        if (!this.cfg.contextDedupe.enabled)
+            return undefined;
+        if (!new Set(['read', 'read_file', 'glob', 'grep']).has(tool))
+            return undefined;
+        const bytes = Buffer.byteLength(text, 'utf8');
+        const minBytes = Math.max(0, Math.trunc(this.cfg.contextDedupe.minBytes));
+        const maxBytes = Math.max(minBytes, Math.trunc(this.cfg.contextDedupe.maxBytes));
+        if (bytes < minBytes || bytes > maxBytes)
+            return undefined;
+        const minRepeats = Math.max(2, Math.trunc(this.cfg.contextDedupe.minRepeats));
+        const maxEntries = Math.max(1, Math.trunc(this.cfg.contextDedupe.maxEntries));
+        const hash = sha256(text);
+        const bucket = this.readResultBuckets.get(hash) ?? [];
+        let entry = bucket.find((candidate) => candidate.content === text);
+        if (!entry) {
+            if (this.readResultEntryCount >= maxEntries)
+                return undefined;
+            entry = {
+                hash,
+                content: text,
+                count: 1,
+                firstSeq: meta.seq,
+                firstTool: tool,
+                firstStep: meta.step,
+            };
+            bucket.push(entry);
+            this.readResultBuckets.set(hash, bucket);
+            this.readResultEntryCount += 1;
+            return undefined;
+        }
+        entry.count += 1;
+        if (entry.count < minRepeats)
+            return undefined;
+        const receipt = `[dsh-angel dedupe] Same read-only result as call #${entry.firstSeq} (${entry.firstTool}, step ${entry.firstStep}); sha256=${hash.slice(0, 16)}; seen ${entry.count}x; ${bytes}B. First full copy remains above; not new evidence.`;
+        const receiptBytes = Buffer.byteLength(receipt, 'utf8');
+        const savedBytes = bytes - receiptBytes;
+        if (savedBytes <= 0)
+            return undefined;
+        events.push({
+            rule: 'dedupe',
+            action: 'fold',
+            tool,
+            sigHash: meta.sigHash,
+            count: entry.count,
+            turn: meta.turn,
+            step: meta.step,
+            details: {
+                kind: 'duplicate-read-result',
+                firstSeq: entry.firstSeq,
+                firstTool: entry.firstTool,
+                firstStep: entry.firstStep,
+                resultHash: hash,
+                occurrences: entry.count,
+                bytes,
+                receiptBytes,
+                savedBytes,
+            },
+        });
+        return { text: receipt, savedBytes };
+    }
+    /**
+     * P1/P3 gates run only after G1 had its chance to refuse an identical call,
+     * so a G1 denial is never double-counted as a gate denial. Both gates are
+     * advisory-configurable, leave `edit` available, and never mutate the
+     * denied call's write history.
+     */
+    applyEditGates(input, meta, sigHash, events) {
+        if (this.cfg.g5.enabled && this.cfg.g5.verifyAfterEdit && isEditTool(meta.tool) && this.verificationPending) {
+            const maxBlocks = Math.max(1, Math.trunc(this.cfg.g5.verifyGateMaxBlocks));
+            if (this.verifyGateBlocks < maxBlocks) {
+                this.verifyGateBlocks += 1;
+                meta.denied = true;
+                this.lastDenySeq = meta.seq;
+                this.lastDenySignature = sigHash;
+                const file = this.editPathOf(input.arguments) || this.lastEditedFile || '(edited file)';
+                const command = this.suggestedVerificationCommand();
+                events.push({
+                    rule: 'g5',
+                    action: 'deny',
+                    tool: meta.tool,
+                    sigHash,
+                    count: this.verifyGateBlocks,
+                    turn: meta.turn,
+                    step: meta.step,
+                    details: {
+                        kind: 'verify-before-edit',
+                        file,
+                        blocks: this.verifyGateBlocks,
+                        maxBlocks,
+                        lastEditedFile: this.lastEditedFile,
+                        suggestedCommand: command,
+                    },
+                });
+                return {
+                    decision: 'deny',
+                    reason: verifyEditBlockedText(file, command, this.verifyGateBlocks),
+                    meta,
+                    events,
+                };
+            }
+        }
+        if (meta.tool === 'write' && this.cfg.g11.enabled && this.cfg.g11.rewriteGuard) {
+            const rawPath = this.editPathOf(input.arguments);
+            const content = this.editContentOf(input.arguments);
+            if (rawPath && content !== null) {
+                const key = this.resolvePath(rawPath);
+                const count = this.writeCountsSinceGreen.get(key) ?? 0;
+                const previous = this.lastWriteContent.get(key);
+                const similarity = previous === undefined ? 0 : rewriteSimilarity(previous, content);
+                const threshold = Math.min(1, Math.max(0, this.cfg.g11.rewriteSimilarity));
+                const limit = Math.max(1, Math.trunc(this.cfg.g11.rewriteLimit));
+                const verified = this.writeVerifiedSinceLastWrite.has(key);
+                let reason = null;
+                if (count > 0 && previous !== undefined && similarity >= threshold)
+                    reason = 'similarity';
+                else if (count >= limit && !verified)
+                    reason = 'limit';
+                if (reason !== null) {
+                    meta.denied = true;
+                    this.lastDenySeq = meta.seq;
+                    this.lastDenySignature = sigHash;
+                    events.push({
+                        rule: 'g11',
+                        action: 'deny',
+                        tool: meta.tool,
+                        sigHash,
+                        count,
+                        turn: meta.turn,
+                        step: meta.step,
+                        details: {
+                            kind: reason === 'similarity' ? 'rewrite-similar' : 'rewrite-limit',
+                            file: rawPath,
+                            writeCount: count,
+                            rewriteLimit: limit,
+                            similarity: Number(similarity.toFixed(4)),
+                            rewriteSimilarity: threshold,
+                            verifiedSinceLastWrite: verified,
+                        },
+                    });
+                    return {
+                        decision: 'deny',
+                        reason: rewriteGuardText(rawPath, count, limit, reason),
+                        meta,
+                        events,
+                    };
+                }
+            }
+        }
         return { decision: 'allow', meta, events };
     }
     onResult(meta, result, options = {}) {
@@ -795,6 +1097,10 @@ export class GuardEngine {
         });
         if (this.history.length > 96)
             this.history.splice(0, this.history.length - 96);
+        let dedupe;
+        if (!denied && !result.isError) {
+            dedupe = this.observeReadOnlyResult(meta, tool, text, events);
+        }
         if (meta.g1Warn && this.cfg.g1.enabled && !denied) {
             notices.push({
                 rule: 'g1',
@@ -841,7 +1147,11 @@ export class GuardEngine {
                 this.editedSuccessfully = true;
                 this.probeResultHashes.clear();
                 this.filteredFailureAdvised.clear();
-                if (this.cfg.g11.enabled && this.cfg.g11.postEdit && !this.postEditSent) {
+                this.verificationPending = true;
+                this.verifyGateBlocks = 0;
+                this.lastEditedFile = editPath || '(unknown-path)';
+                if (this.cfg.g11.enabled && this.cfg.g11.postEdit && !this.postEditSent
+                    && !(this.cfg.g5.enabled && this.cfg.g5.verifyAfterEdit)) {
                     this.postEditSent = true;
                     notices.push({
                         rule: 'g11',
@@ -854,6 +1164,32 @@ export class GuardEngine {
                         details: { kind: 'post-edit', file: editPath || '(unknown-path)' },
                         text: postEditText(editPath || '(unknown-path)'),
                     });
+                }
+                if (this.cfg.g5.enabled && this.cfg.g5.verifyAfterEdit) {
+                    const file = editPath || '(unknown-path)';
+                    const command = this.suggestedVerificationCommand();
+                    notices.push({
+                        rule: 'g5',
+                        action: 'notice',
+                        tool,
+                        sigHash: meta.sigHash,
+                        count: 1,
+                        turn: meta.turn,
+                        step: meta.step,
+                        details: { kind: 'verify-after-edit', file, suggestedCommand: command },
+                        text: verifyAfterEditText(file, command),
+                    });
+                }
+                if (tool === 'write') {
+                    const rawWritePath = this.editPathOf(args) || editPath;
+                    const writeContent = this.editContentOf(args)
+                        ?? (typeof result.value?.after === 'string' ? result.value.after : null);
+                    if (rawWritePath && writeContent !== null) {
+                        const writeKey = this.resolvePath(rawWritePath);
+                        this.writeCountsSinceGreen.set(writeKey, (this.writeCountsSinceGreen.get(writeKey) ?? 0) + 1);
+                        this.lastWriteContent.set(writeKey, writeContent);
+                        this.writeVerifiedSinceLastWrite.delete(writeKey);
+                    }
                 }
                 const after = typeof result.value?.after === 'string' ? result.value.after : undefined;
                 const fingerprint = after !== undefined
@@ -897,6 +1233,17 @@ export class GuardEngine {
             }
         }
         if (verificationCall && !denied) {
+            const verifyAfterEditPending = this.verificationPending
+                && this.cfg.g5.enabled && this.cfg.g5.verifyAfterEdit;
+            // Any real verifier attempt (green, red or broken) satisfies the P1
+            // "test before the next edit" requirement; only a green result resets
+            // the P3 since-last-green rewrite counters below.
+            this.verificationPending = false;
+            this.verifyGateBlocks = 0;
+            this.lastVerificationCommand = command;
+            for (const writeKey of this.writeCountsSinceGreen.keys()) {
+                this.writeVerifiedSinceLastWrite.add(writeKey);
+            }
             this.verificationCount += 1;
             if (classifyVerificationCommand(command, this.sampleTokens) === 'independent') {
                 this.independentVerificationCount += 1;
@@ -1055,6 +1402,9 @@ export class GuardEngine {
                     this.filteredFailureAdvised.clear();
                     this.editsSinceVerification.clear();
                     this.editThrashAlerted.clear();
+                    this.writeCountsSinceGreen.clear();
+                    this.lastWriteContent.clear();
+                    this.writeVerifiedSinceLastWrite.clear();
                     this.editedSinceTest = false;
                     this.nonVerificationSinceEdit = 0;
                     if (firstRun)
@@ -1062,7 +1412,8 @@ export class GuardEngine {
                     // A first-try green counts when a configured G9 value assertion
                     // confirmed real pass output (arcus check = exit code + value check);
                     // otherwise require a prior red run to avoid misreading a no-op run.
-                    if (this.cfg.g5.enabled && (previousFailed || !this.cfg.g5.requirePriorFailure || assertionsChecked > 0)) {
+                    if (this.cfg.g5.enabled && (previousFailed || !this.cfg.g5.requirePriorFailure
+                        || assertionsChecked > 0 || verifyAfterEditPending)) {
                         const missing = this.missingDeliverables();
                         if (missing.length > 0) {
                             events.push({
@@ -1284,9 +1635,15 @@ export class GuardEngine {
             // A concluding turn receives no further model call; do not inject or log
             // notices the model would never see. The stalled fact travels via
             // agent/turn-stopping (G4) instead.
-            return { notices: [], events, conclude: true, concludeReason: greenConclude ? 'green' : 'stalled' };
+            return {
+                notices: [],
+                events,
+                conclude: true,
+                concludeReason: greenConclude ? 'green' : 'stalled',
+                ...(dedupe ? { dedupe } : {}),
+            };
         }
-        return { notices, events, conclude: false };
+        return { notices, events, conclude: false, ...(dedupe ? { dedupe } : {}) };
     }
     evaluateAssertions(command, cmdKey, stdoutText, tool, meta, events) {
         const reasons = [];
@@ -1368,12 +1725,37 @@ export class GuardEngine {
         return { checked, reasons };
     }
     onTurnStopping(turn) {
-        if (!this.cfg.g4.enabled && !this.cfg.g7.enabled && !this.cfg.g8.enabled && !this.cfg.g12.enabled) {
+        // A graceful G1/G3 halt is a deliberate end of the turn. Do not let G4/G7/
+        // G8/G12 stop-checkpoint steers reopen it after the model has complied and
+        // produced its final answer; that made the old "halt" keep running extra
+        // steps and defeated its purpose. A new user message resets this flag.
+        if (this.softHaltSent)
+            return { facts: [], events: [] };
+        if (!this.cfg.g4.enabled && !this.cfg.g7.enabled && !this.cfg.g8.enabled && !this.cfg.g12.enabled
+            && !(this.cfg.g5.enabled && this.cfg.g5.verifyAfterEdit)) {
             return { facts: [], events: [] };
         }
         const events = [];
         const sections = [];
         const factKinds = [];
+        if (this.cfg.g5.enabled && this.cfg.g5.verifyAfterEdit && this.verificationPending
+            && this.concludedTurnReason !== 'green' && this.verifySteerTurn !== turn) {
+            this.verifySteerTurn = turn;
+            const file = this.lastEditedFile || '(edited file)';
+            const command = this.suggestedVerificationCommand();
+            sections.push(verifyAfterEditText(file, command));
+            factKinds.push('verify-after-edit');
+            events.push({
+                rule: 'g5',
+                action: 'steer',
+                tool: '',
+                sigHash: '',
+                count: 1,
+                turn,
+                step: this.step,
+                details: { kind: 'verify-before-finish', file, suggestedCommand: command },
+            });
+        }
         if (this.cfg.g8.enabled && this.deliverables.length > 0) {
             if (this.g8SteerTurn !== turn) {
                 this.g8SteerTurn = turn;
@@ -1462,7 +1844,8 @@ export class GuardEngine {
                 facts.push(`${RED_TEXT} Last test result: ${this.lastVerificationSummary}.`);
                 kinds.push('last-test-failed');
             }
-            if (this.cfg.g4.checkEditedUntested && this.editedSinceTest) {
+            if (this.cfg.g4.checkEditedUntested && this.editedSinceTest
+                && !(this.cfg.g5.enabled && this.cfg.g5.verifyAfterEdit)) {
                 facts.push(UNTESTED_TEXT);
                 kinds.push('edited-untested');
             }
