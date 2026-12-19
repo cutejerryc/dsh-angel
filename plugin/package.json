@@ -1,0 +1,25 @@
+{
+  "name": "dsh-angel",
+  "version": "0.2.0",
+  "description": "Loop-breaking guard and completion arbiter plugin for DeepSeek Harness: repeat circuit breaker, A/B cycle detector, unproductive-streak ledger, stop checkpoint, end-at-green with value assertions, edit discipline, differential-verification steer, and deliverable gate.",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.4"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "license": "MIT"
+}

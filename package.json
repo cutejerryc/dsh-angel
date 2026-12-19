@@ -1,0 +1,19 @@
+{
+  "name": "dsh-angel-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "plugin",
+    "adapter"
+  ],
+  "scripts": {
+    "build": "npm run build -w plugin && npm run build -w adapter",
+    "test": "npm run test -w plugin && npm run test -w adapter",
+    "typecheck": "npm run typecheck -w plugin && npm run typecheck -w adapter"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

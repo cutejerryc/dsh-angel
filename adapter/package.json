@@ -1,0 +1,14 @@
+{
+  "name": "dsh-angel-adapter",
+  "version": "0.2.0",
+  "description": "TypeScript benchmark adapter: translates the polyglot runner agent protocol into headless DeepSeek Harness (dsh) invocations.",
+  "private": true,
+  "type": "module",
+  "main": "dist/adapter.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "license": "MIT"
+}
