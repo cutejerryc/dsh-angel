@@ -1,11 +1,13 @@
 // Ported from cherryX devtools/dsh-guard (prompt C session).
 // G7/G8/G9 wiring is from dsh-angel (prompt D session).
+// P2 wiring (prompt D session, second round): G10, budget pacing, Smart Fold, adaptive step limit.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import z from '@deepseek-ai/schemastery';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { resolveConfig } from './config.js';
 import { GuardEngine, } from './engine.js';
+import { maybeFoldTestOutput } from './smartfold.js';
 import { textOfContent } from './util.js';
 export const name = 'dsh-angel';
 export const Config = z.object({
@@ -31,7 +33,18 @@ export const Config = z.object({
         warnAfter: z.number().default(6),
         strongAfter: z.number().default(12),
         stepLimit: z.number().default(30),
-    }).default({ enabled: true, warnAfter: 6, strongAfter: 12, stepLimit: 30 }),
+        adaptive: z.object({
+            enabled: z.boolean().default(false),
+            maxSteps: z.number().default(30),
+            stepScale: z.number().default(2),
+        }).default({ enabled: false, maxSteps: 30, stepScale: 2 }),
+    }).default({
+        enabled: true,
+        warnAfter: 6,
+        strongAfter: 12,
+        stepLimit: 30,
+        adaptive: { enabled: false, maxSteps: 30, stepScale: 2 },
+    }),
     g4: z.object({
         enabled: z.boolean().default(true),
         checkLastTestFailed: z.boolean().default(true),
@@ -100,6 +113,40 @@ export const Config = z.object({
         enabled: z.boolean().default(true),
         maxSteersPerTurn: z.number().default(3),
     }).default({ enabled: true, maxSteersPerTurn: 3 }),
+    g10: z.object({
+        enabled: z.boolean().default(false),
+        patterns: z.array(z.string()).default([
+            '\\b(?:curl|wget)\\b',
+            '\\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b',
+            '\\b(?:nc|ncat|netcat|telnet)\\b',
+            '\\b(?:ssh|scp|sftp|ftp)\\b',
+            '\\b(?:python[0-9.]*|node)\\b[^\\n]*(?:urllib|requests|httpx|fetch\\s*\\()',
+            '\\b(?:stockfish|lc0)\\b',
+        ]),
+        allowLocalhost: z.boolean().default(true),
+    }).default({
+        enabled: false,
+        patterns: [
+            '\\b(?:curl|wget)\\b',
+            '\\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b',
+            '\\b(?:nc|ncat|netcat|telnet)\\b',
+            '\\b(?:ssh|scp|sftp|ftp)\\b',
+            '\\b(?:python[0-9.]*|node)\\b[^\\n]*(?:urllib|requests|httpx|fetch\\s*\\()',
+            '\\b(?:stockfish|lc0)\\b',
+        ],
+        allowLocalhost: true,
+    }),
+    budget: z.object({
+        enabled: z.boolean().default(false),
+        totalSeconds: z.number().default(600),
+        finalMinSeconds: z.number().default(120),
+    }).default({ enabled: false, totalSeconds: 600, finalMinSeconds: 120 }),
+    smartFold: z.object({
+        enabled: z.boolean().default(false),
+        minPassRun: z.number().default(6),
+        minTotalPassEntries: z.number().default(8),
+        minSavedBytes: z.number().default(384),
+    }).default({ enabled: false, minPassRun: 6, minTotalPassEntries: 8, minSavedBytes: 384 }),
 });
 function resultInfo(result) {
     const text = textOfContent(result?.content);
@@ -186,8 +233,11 @@ export function apply(ctx, rawConfig) {
                 const userMessages = payload.messages.filter((m) => m?.source?.kind === 'user');
                 if (userMessages.length > 0) {
                     const taskText = userMessages.map((m) => textOfContent(m?.content)).join('\n');
-                    if (taskText.trim().length > 0)
-                        engine.onTaskText(taskText);
+                    if (taskText.trim().length > 0) {
+                        const taskEvents = engine.onTaskText(taskText);
+                        if (taskEvents.length > 0)
+                            logEvents(taskEvents, payload.agent, payload.turn, payload.step);
+                    }
                     engine.onUserMessage();
                 }
             }
@@ -195,6 +245,22 @@ export function apply(ctx, rawConfig) {
             if (rejectEvent) {
                 logEvents([rejectEvent], payload.agent, payload.turn, payload.step);
                 return { kind: 'reject' };
+            }
+            if (decision?.kind === 'enter') {
+                const budget = engine.budgetCheck();
+                if (budget) {
+                    logEvents([budget.event], payload.agent, payload.turn, payload.step);
+                    const reminder = createUserMessage({
+                        content: [{ type: 'text', text: budget.text }],
+                        source: {
+                            kind: 'dsh-angel-budget',
+                            form: 'notice',
+                            summary: `budget tier ${String(budget.event.count)}`,
+                        },
+                    });
+                    const messages = Array.isArray(decision.messages) ? decision.messages : [];
+                    return { ...decision, messages: [...messages, reminder] };
+                }
             }
         }
         return decision;
@@ -247,8 +313,6 @@ export function apply(ctx, rawConfig) {
         }
         callMetas.delete(exec);
         const downstream = await next();
-        if (notices.length === 0)
-            return downstream;
         const contexts = notices.map((notice) => createUserMessage({
             content: [{ type: 'text', text: notice.text }],
             source: {
@@ -257,9 +321,41 @@ export function apply(ctx, rawConfig) {
                 summary: `${notice.rule} ${String(notice.details?.kind ?? notice.action)}${notice.count ? ` x${notice.count}` : ''}`,
             },
         }));
-        logEvents(notices, exec.agent, meta.turn, meta.step);
+        if (contexts.length > 0)
+            logEvents(notices, exec.agent, meta.turn, meta.step);
         const theirs = Array.isArray(downstream?.additionalContexts) ? downstream.additionalContexts : [];
-        return { ...downstream, additionalContexts: [...contexts, ...theirs] };
+        let decision = contexts.length > 0
+            ? { ...downstream, additionalContexts: [...contexts, ...theirs] }
+            : downstream;
+        if (cfg.smartFold.enabled && meta.tool === 'bash' && result?.isError !== true
+            && decision?.kind === 'accept' && !Object.hasOwn(decision, 'value')) {
+            const command = typeof meta.arguments?.command === 'string' ? meta.arguments.command : '';
+            const blocks = Array.isArray(result?.content) ? result.content : [];
+            const allText = blocks.length > 0 && blocks.every((block) => block && typeof block === 'object'
+                && (block.type === undefined || block.type === 'text') && typeof block.text === 'string');
+            if (allText) {
+                const fold = maybeFoldTestOutput(command, blocks.map((block) => block.text).join('\n'), cfg.smartFold);
+                if (fold.changed) {
+                    logEvents([{
+                            rule: 'fold',
+                            action: 'fold',
+                            tool: meta.tool,
+                            sigHash: meta.sigHash,
+                            count: fold.foldedLines,
+                            turn: meta.turn,
+                            step: meta.step,
+                            details: {
+                                kind: 'test-output-folded',
+                                runner: fold.runner,
+                                foldedLines: fold.foldedLines,
+                                savedBytes: fold.savedBytes,
+                            },
+                        }], exec.agent, meta.turn, meta.step);
+                    decision = { ...decision, content: [{ type: 'text', text: fold.text }] };
+                }
+            }
+        }
+        return decision;
     });
     ctx.on('agent/turn-stopping', (payload) => {
         if (!payload?.agent)

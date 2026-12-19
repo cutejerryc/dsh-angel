@@ -3,6 +3,11 @@
 //   G7 differential verification steer (tunc, mechanism doc appendix B),
 //   G8 deliverable gate (arcus, appendix C.1),
 //   G9 value assertions in G5 verification config (arcus check protocol, appendix C.3/C.5).
+// P2 additions (prompt D session, second round):
+//   G10 pre-execute rule interception (arcus FH_RULES),
+//   suzent-style four-level budget pacing,
+//   pi-prime style simplified Smart Fold for pytest/vitest/go test pass runs,
+//   adaptive G3 step limit from task complexity.
 export const DEFAULT_VERIFICATION_PATTERNS = [
     '\\bpytest\\b',
     '\\bpython(?:3)?\\s+-m\\s+(?:pytest|unittest)\\b',
@@ -24,6 +29,14 @@ export const DEFAULT_STATE_CHANGE_PATTERNS = [
     '\\bcargo\\s+(?:build|check|fetch|install)\\b',
     '\\b(?:make|cmake|ninja)\\b',
     '\\b(?:apt|apt-get|choco|winget)\\s+install\\b',
+];
+export const DEFAULT_G10_PATTERNS = [
+    '\\b(?:curl|wget)\\b',
+    '\\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b',
+    '\\b(?:nc|ncat|netcat|telnet)\\b',
+    '\\b(?:ssh|scp|sftp|ftp)\\b',
+    '\\b(?:python[0-9.]*|node)\\b[^\\n]*(?:urllib|requests|httpx|fetch\\s*\\()',
+    '\\b(?:stockfish|lc0)\\b',
 ];
 export const DEFAULT_CONFIG = {
     enabled: true,
@@ -48,6 +61,11 @@ export const DEFAULT_CONFIG = {
         warnAfter: 6,
         strongAfter: 12,
         stepLimit: 30,
+        adaptive: {
+            enabled: false,
+            maxSteps: 30,
+            stepScale: 2,
+        },
     },
     g4: {
         enabled: true,
@@ -75,6 +93,22 @@ export const DEFAULT_CONFIG = {
         enabled: true,
         maxSteersPerTurn: 3,
     },
+    g10: {
+        enabled: false,
+        patterns: DEFAULT_G10_PATTERNS,
+        allowLocalhost: true,
+    },
+    budget: {
+        enabled: false,
+        totalSeconds: 600,
+        finalMinSeconds: 120,
+    },
+    smartFold: {
+        enabled: false,
+        minPassRun: 6,
+        minTotalPassEntries: 8,
+        minSavedBytes: 384,
+    },
 };
 function mergeRule(defaults, input) {
     return { ...defaults, ...(input ?? {}) };
@@ -86,11 +120,17 @@ export function resolveConfig(input) {
         logPath: raw.logPath ?? DEFAULT_CONFIG.logPath,
         g1: mergeRule(DEFAULT_CONFIG.g1, raw.g1),
         g2: mergeRule(DEFAULT_CONFIG.g2, raw.g2),
-        g3: mergeRule(DEFAULT_CONFIG.g3, raw.g3),
+        g3: {
+            ...mergeRule({ enabled: DEFAULT_CONFIG.g3.enabled, warnAfter: DEFAULT_CONFIG.g3.warnAfter, strongAfter: DEFAULT_CONFIG.g3.strongAfter, stepLimit: DEFAULT_CONFIG.g3.stepLimit }, raw.g3),
+            adaptive: mergeRule(DEFAULT_CONFIG.g3.adaptive, raw.g3?.adaptive),
+        },
         g4: mergeRule(DEFAULT_CONFIG.g4, raw.g4),
         g5: mergeRule(DEFAULT_CONFIG.g5, raw.g5),
         g6: mergeRule(DEFAULT_CONFIG.g6, raw.g6),
         g7: mergeRule(DEFAULT_CONFIG.g7, raw.g7),
         g8: mergeRule(DEFAULT_CONFIG.g8, raw.g8),
+        g10: mergeRule(DEFAULT_CONFIG.g10, raw.g10),
+        budget: mergeRule(DEFAULT_CONFIG.budget, raw.budget),
+        smartFold: mergeRule(DEFAULT_CONFIG.smartFold, raw.smartFold),
     };
 }

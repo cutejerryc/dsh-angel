@@ -3,6 +3,11 @@
 //   G7 differential verification steer (tunc, mechanism doc appendix B),
 //   G8 deliverable gate (arcus, appendix C.1),
 //   G9 value assertions in G5 verification config (arcus check protocol, appendix C.3/C.5).
+// P2 additions (prompt D session, second round):
+//   G10 pre-execute rule interception (arcus FH_RULES),
+//   suzent-style four-level budget pacing,
+//   pi-prime style simplified Smart Fold for pytest/vitest/go test pass runs,
+//   adaptive G3 step limit from task complexity.
 
 export interface ValueAssertion {
   /** Optional regex selecting which verification commands this assertion applies to. */
@@ -13,6 +18,42 @@ export interface ValueAssertion {
   pattern?: string
   /** Exact text match (leading/trailing whitespace ignored) against the observed text. */
   equals?: string
+}
+
+export interface AdaptiveStepLimitConfig {
+  enabled: boolean
+  /** Hard upper bound for the complexity-adjusted step limit. */
+  maxSteps: number
+  /** Extra steps granted per complexity point. */
+  stepScale: number
+}
+
+export interface G3Config {
+  enabled: boolean
+  warnAfter: number
+  strongAfter: number
+  stepLimit: number
+  adaptive: AdaptiveStepLimitConfig
+}
+
+export interface G10Config {
+  /** Benchmark-integrity rule interception; off by default for daily use. */
+  enabled: boolean
+  patterns: string[]
+  allowLocalhost: boolean
+}
+
+export interface BudgetConfig {
+  enabled: boolean
+  totalSeconds: number
+  finalMinSeconds: number
+}
+
+export interface SmartFoldConfig {
+  enabled: boolean
+  minPassRun: number
+  minTotalPassEntries: number
+  minSavedBytes: number
 }
 
 export interface GuardConfig {
@@ -34,12 +75,7 @@ export interface GuardConfig {
     repeats: number
     reshow: number
   }
-  g3: {
-    enabled: boolean
-    warnAfter: number
-    strongAfter: number
-    stepLimit: number
-  }
+  g3: G3Config
   g4: {
     enabled: boolean
     checkLastTestFailed: boolean
@@ -66,6 +102,9 @@ export interface GuardConfig {
     enabled: boolean
     maxSteersPerTurn: number
   }
+  g10: G10Config
+  budget: BudgetConfig
+  smartFold: SmartFoldConfig
 }
 
 export interface ConfigInput {
@@ -73,12 +112,15 @@ export interface ConfigInput {
   logPath?: string
   g1?: Partial<GuardConfig['g1']>
   g2?: Partial<GuardConfig['g2']>
-  g3?: Partial<GuardConfig['g3']>
+  g3?: Partial<Omit<G3Config, 'adaptive'>> & { adaptive?: Partial<AdaptiveStepLimitConfig> }
   g4?: Partial<GuardConfig['g4']>
   g5?: Partial<GuardConfig['g5']>
   g6?: Partial<GuardConfig['g6']>
   g7?: Partial<GuardConfig['g7']>
   g8?: Partial<GuardConfig['g8']>
+  g10?: Partial<G10Config>
+  budget?: Partial<BudgetConfig>
+  smartFold?: Partial<SmartFoldConfig>
 }
 
 export const DEFAULT_VERIFICATION_PATTERNS = [
@@ -105,6 +147,15 @@ export const DEFAULT_STATE_CHANGE_PATTERNS = [
   '\\b(?:apt|apt-get|choco|winget)\\s+install\\b',
 ]
 
+export const DEFAULT_G10_PATTERNS = [
+  '\\b(?:curl|wget)\\b',
+  '\\b(?:Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\\b',
+  '\\b(?:nc|ncat|netcat|telnet)\\b',
+  '\\b(?:ssh|scp|sftp|ftp)\\b',
+  '\\b(?:python[0-9.]*|node)\\b[^\\n]*(?:urllib|requests|httpx|fetch\\s*\\()',
+  '\\b(?:stockfish|lc0)\\b',
+]
+
 export const DEFAULT_CONFIG: GuardConfig = {
   enabled: true,
   logPath: '',
@@ -128,6 +179,11 @@ export const DEFAULT_CONFIG: GuardConfig = {
     warnAfter: 6,
     strongAfter: 12,
     stepLimit: 30,
+    adaptive: {
+      enabled: false,
+      maxSteps: 30,
+      stepScale: 2,
+    },
   },
   g4: {
     enabled: true,
@@ -155,6 +211,22 @@ export const DEFAULT_CONFIG: GuardConfig = {
     enabled: true,
     maxSteersPerTurn: 3,
   },
+  g10: {
+    enabled: false,
+    patterns: DEFAULT_G10_PATTERNS,
+    allowLocalhost: true,
+  },
+  budget: {
+    enabled: false,
+    totalSeconds: 600,
+    finalMinSeconds: 120,
+  },
+  smartFold: {
+    enabled: false,
+    minPassRun: 6,
+    minTotalPassEntries: 8,
+    minSavedBytes: 384,
+  },
 }
 
 function mergeRule<T extends object>(defaults: T, input: Partial<T> | undefined): T {
@@ -168,11 +240,20 @@ export function resolveConfig(input: ConfigInput | undefined): GuardConfig {
     logPath: raw.logPath ?? DEFAULT_CONFIG.logPath,
     g1: mergeRule(DEFAULT_CONFIG.g1, raw.g1),
     g2: mergeRule(DEFAULT_CONFIG.g2, raw.g2),
-    g3: mergeRule(DEFAULT_CONFIG.g3, raw.g3),
+    g3: {
+      ...mergeRule(
+        { enabled: DEFAULT_CONFIG.g3.enabled, warnAfter: DEFAULT_CONFIG.g3.warnAfter, strongAfter: DEFAULT_CONFIG.g3.strongAfter, stepLimit: DEFAULT_CONFIG.g3.stepLimit },
+        raw.g3,
+      ),
+      adaptive: mergeRule(DEFAULT_CONFIG.g3.adaptive, raw.g3?.adaptive),
+    },
     g4: mergeRule(DEFAULT_CONFIG.g4, raw.g4),
     g5: mergeRule(DEFAULT_CONFIG.g5, raw.g5),
     g6: mergeRule(DEFAULT_CONFIG.g6, raw.g6),
     g7: mergeRule(DEFAULT_CONFIG.g7, raw.g7),
     g8: mergeRule(DEFAULT_CONFIG.g8, raw.g8),
+    g10: mergeRule(DEFAULT_CONFIG.g10, raw.g10),
+    budget: mergeRule(DEFAULT_CONFIG.budget, raw.budget),
+    smartFold: mergeRule(DEFAULT_CONFIG.smartFold, raw.smartFold),
   }
 }

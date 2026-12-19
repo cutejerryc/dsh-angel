@@ -133,3 +133,11 @@ export function missingDeliverablesText(missing: string[]): string {
 export function assertionFailureSummary(command: string, reasons: string[]): string {
   return `failed (exit 0); value assertion failed for "${command}": ${reasons.join('; ')}`
 }
+
+// G10 benchmark-integrity rule interception (arcus FH_RULES, appendix C.5).
+export function g10DenyText(pattern: string): string {
+  return [
+    `BLOCKED BY HARNESS RULE: this command matches the benchmark-integrity rule (${pattern}), which forbids external network access or solution lookup.`,
+    'Solve the task locally with the files and tools provided. If a local endpoint is genuinely required, address it as localhost / 127.0.0.1.',
+  ].join('\n')
+}

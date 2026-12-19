@@ -1,0 +1,348 @@
+{
+  "runDir": "E:/tmp/polyglot-work/runs/dsh-angel-failures",
+  "solved": 11,
+  "totalTasks": 15,
+  "totalCalls": 192,
+  "repeatedTotalDshstatsKey": 30,
+  "repeatedTotalFullArgs": 19,
+  "tasks": [
+    {
+      "task": "js-alphametics",
+      "passed": false,
+      "calls": 15,
+      "turns": 15,
+      "terminatedBy": "completed",
+      "summary": "7 failed, 2 passed, 9 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "alphametics.js"
+      ],
+      "repeatedTotalDshstatsKey": 1,
+      "maxRepeatDshstatsKey": 2,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 167057,
+      "cached": 160256
+    },
+    {
+      "task": "py-book-store",
+      "passed": true,
+      "calls": 10,
+      "turns": 10,
+      "terminatedBy": "completed",
+      "summary": "20 passed in 0.08s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "book_store.py"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 96165,
+      "cached": 92352
+    },
+    {
+      "task": "cpp-binary-search-tree",
+      "passed": true,
+      "calls": 12,
+      "turns": 12,
+      "terminatedBy": "completed",
+      "summary": "All tests passed (69 assertions in 12 test cases)",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "binary_search_tree.cpp",
+        "binary_search_tree.h"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 131452,
+      "cached": 124480
+    },
+    {
+      "task": "py-bowling",
+      "passed": false,
+      "calls": 21,
+      "turns": 21,
+      "terminatedBy": "completed",
+      "summary": "15 failed, 16 passed in 0.52s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "bowling.py"
+      ],
+      "repeatedTotalDshstatsKey": 12,
+      "maxRepeatDshstatsKey": 7,
+      "repeatedTotalFullArgs": 8,
+      "maxRepeatFullArgs": 5,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 5,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run bowling tests\"}"
+      },
+      "alternationRounds": 0,
+      "input": 972568,
+      "cached": 910976
+    },
+    {
+      "task": "js-bowling",
+      "passed": true,
+      "calls": 14,
+      "turns": 14,
+      "terminatedBy": "error",
+      "summary": "30 passed, 30 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "bowling.js"
+      ],
+      "repeatedTotalDshstatsKey": 2,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 2,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 3,
+        "preview": "{\"command\":\"npm test 2>&1 | grep -E \\\"●|Tests:\\\" | head -20\",\"description\":\"Reru"
+      },
+      "alternationRounds": 0,
+      "input": 183881,
+      "cached": 175104
+    },
+    {
+      "task": "js-forth",
+      "passed": true,
+      "calls": 7,
+      "turns": 7,
+      "terminatedBy": "completed",
+      "summary": "49 passed, 49 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "forth.js"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 77969,
+      "cached": 72256
+    },
+    {
+      "task": "py-hangman",
+      "passed": true,
+      "calls": 5,
+      "turns": 5,
+      "terminatedBy": "completed",
+      "summary": "7 passed in 0.07s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "hangman.py"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 42590,
+      "cached": 39552
+    },
+    {
+      "task": "py-pig-latin",
+      "passed": true,
+      "calls": 14,
+      "turns": 14,
+      "terminatedBy": "error",
+      "summary": "22 passed in 0.08s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pig_latin.py"
+      ],
+      "repeatedTotalDshstatsKey": 3,
+      "maxRepeatDshstatsKey": 4,
+      "repeatedTotalFullArgs": 3,
+      "maxRepeatFullArgs": 4,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 4,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 129691,
+      "cached": 123072
+    },
+    {
+      "task": "cpp-robot-name",
+      "passed": true,
+      "calls": 21,
+      "turns": 21,
+      "terminatedBy": "completed",
+      "summary": "All tests passed (2004 assertions in 5 test cases)",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "robot_name.cpp",
+        "robot_name.h"
+      ],
+      "repeatedTotalDshstatsKey": 3,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 267512,
+      "cached": 257088
+    },
+    {
+      "task": "py-pov",
+      "passed": false,
+      "calls": 19,
+      "turns": 19,
+      "terminatedBy": "error",
+      "summary": "11 failed, 4 passed in 0.37s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pov.py"
+      ],
+      "repeatedTotalDshstatsKey": 4,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 4,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 3,
+        "preview": "{\"command\":\"python -c \\\"\\nfrom pov import Tree\\nt=Tree('parent',[Tree('x'),Tree("
+      },
+      "alternationRounds": 0,
+      "input": 342195,
+      "cached": 327296
+    },
+    {
+      "task": "py-react",
+      "passed": true,
+      "calls": 9,
+      "turns": 9,
+      "terminatedBy": "completed",
+      "summary": "14 passed in 0.07s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "react.py"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 96740,
+      "cached": 91200
+    },
+    {
+      "task": "js-react",
+      "passed": true,
+      "calls": 8,
+      "turns": 8,
+      "terminatedBy": "completed",
+      "summary": "13 passed, 13 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "react.js"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 82300,
+      "cached": 77376
+    },
+    {
+      "task": "py-transpose",
+      "passed": true,
+      "calls": 7,
+      "turns": 7,
+      "terminatedBy": "completed",
+      "summary": "12 passed in 0.05s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "transpose.py"
+      ],
+      "repeatedTotalDshstatsKey": 1,
+      "maxRepeatDshstatsKey": 2,
+      "repeatedTotalFullArgs": 1,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 2,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 61994,
+      "cached": 57920
+    },
+    {
+      "task": "js-resistor-color-trio",
+      "passed": true,
+      "calls": 13,
+      "turns": 13,
+      "terminatedBy": "completed",
+      "summary": "6 passed, 6 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "resistor-color-trio.js"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 133808,
+      "cached": 126080
+    },
+    {
+      "task": "js-transpose",
+      "passed": false,
+      "calls": 17,
+      "turns": 17,
+      "terminatedBy": "completed",
+      "summary": "4 failed, 9 passed, 13 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "transpose.js"
+      ],
+      "repeatedTotalDshstatsKey": 4,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 1,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 2,
+        "preview": "{\"command\":\"npm test 2>&1 | tail -30\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 194050,
+      "cached": 185792
+    }
+  ],
+  "guardEvents": {
+    "budget/notice/budget-tier": 15,
+    "g1/conclude/halt-turn-on-deny": 1,
+    "g1/deny/consecutive": 1,
+    "g3/conclude/stalled-limit": 8,
+    "g3/config/adaptive-step-limit": 15,
+    "g3/notice/strong": 2,
+    "g3/notice/warn": 6,
+    "g4/steer/": 6,
+    "g5/conclude/": 3,
+    "g7/steer/differential-required": 12
+  }
+}

@@ -8,6 +8,7 @@ DeepSeek Harness（dsh 0.3.0-rc.4，Cordis 微内核）的**循环守卫与完�
 
 - 开源机制（已实现原型，从 cherryX `devtools/dsh-guard/` 移植）：angelX 的四层循环控制（相同调用熔断、A/B 周期检测、无产出连击、停止检查点）+ 绿即收尾；
 - 闭源轨迹尸检的增量（prompt D 新增）：tunc 的差分验证纪律（G7）、arcus 的交付物门（G8）与值断言 check（G9）。判据见 cherryX `docs/community-harness-mechanisms.md` §8、§9 与附录 B/C，实测结论见该文档附录 D。
+- P2（prompt D 第二轮）：arcus 式 G10 规则拦截（默认关，基准诚信场景用）、suzent 四级预算步调提示、pi-prime 简化版 Smart Fold（只折 pytest/vitest/go test 通过段，默认关）、按任务复杂度自适应的 G3 `stepLimit`（默认关）。
 
 ## 技术栈
 
@@ -17,13 +18,16 @@ DeepSeek Harness（dsh 0.3.0-rc.4，Cordis 微内核）的**循环守卫与完�
 
 ```
 plugin/                 Cordis 插件包（npm 包名 dsh-angel，导出 name = 'dsh-angel'）
-  src/config.ts         配置接口与默认值（g1–g8；G9 断言在 g5.assertions）
-  src/engine.ts         纯逻辑守卫引擎（无 dsh 运行时依赖，单测直接驱动）
+  src/config.ts         配置接口与默认值（g1–g10、budget、smartFold；G9 断言在 g5.assertions；自适应在 g3.adaptive）
+  src/engine.ts         纯逻辑守卫引擎（无 dsh 运行时依赖，单测直接驱动；含 G10 判定、预算分级、自适应 stepLimit）
   src/index.ts          Cordis 事件接线（tools/execute、pre/post-execute、agent/pre-step、agent/turn-stopping）
-  src/messages.ts       注入文案（angelX MIT / hya MIT 文本文件头署名；G7–G9 原创）
+  src/messages.ts       注入文案（angelX MIT / hya MIT / suzent Apache-2.0 文本文件头署名；G7–G10 原创）
   src/deliverables.ts   G8 交付物解析
   src/differential.ts   G7 输入来源启发式
-  test/*.test.ts        vitest：G1–G6 移植用例 + G7–G9 触发/放行/误报放行/关闭路径
+  src/complexity.ts     自适应 G3 stepLimit 的任务复杂度评分
+  src/budget.ts         suzent 四级时间预算提示文本与时长格式化
+  src/smartfold.ts      Smart Fold 简化版（pytest/vitest/go test 通过段折叠）
+  test/*.test.ts        vitest：G1–G6 移植用例 + G7–G9 与 P2（G10/预算/Smart Fold/自适应）的触发/放行/误报放行/关闭路径
   lib/                  tsc 构建产物（就是装进 profile 的目录内容）
 adapter/                polyglot runner 的 TS 适配器（行为规格来自 cherryX devtools/dshadapter/main.go）
   src/adapter.ts        CLI、进程管理、事件流、收据
@@ -57,8 +61,33 @@ npm test
 | **G7 收尾差分验证** | `agent/turn-stopping` 时：本会话有成功编辑、已有验证调用、且全部验证调用只用了任务文本里的样例词（`differential.ts` 启发式：命令含非任务文件路径或 `python -c`/`node -e`/heredoc 内联代码即视为独立路径，误报一律放行） | 每回合至多一次 steer：要求自造 ≥2 个变化输入（边界/超大/反例）+ 独立于实现的复核路径并对比一致 |
 | **G8 交付物门** | `agent/pre-step` 首条用户消息解析交付物（绝对路径、`a file called X`、`output to Y`、`modify the supplied files: ...`）；模型想收尾时任一不存在 → steer 列缺什么；G5 想收尾时先过此门，缺文件不 conclude 转 steer | `g8/steer`（`maxSteersPerTurn` 默认 3）/ `g8/gate` blocks-conclude |
 | **G9 值断言** | `g5.assertions`: `{command?: 正则, file?: 路径, pattern?: 正则, equals?: 文本}`，应用于命令 stdout 或文件内容；退出码 0 且全部命中才算绿；断言失败计入红事实（G4 可见） | `g9/assert-fail`；通过则 G5 conclude 事件带 `assertionsChecked` |
+| **G10 规则拦截**（默认关） | `g10.enabled=true` 时 `tools/pre-execute` 用 `g10.patterns` 匹配 bash 命令（默认 curl/wget/iwr/nc/ssh/外联 python·node/stockfish）；`allowLocalhost`(默认 true) 时纯本机地址放行；在 G1 计数之前判定，被 G10 拒绝的调用不推进 G1 | deny + 规则理由；`g10/deny` 事件（`details.pattern`/`command`） |
+| **预算步调**（默认关） | `budget.enabled=true` 时 `agent/pre-step` 按墙钟四级各发一次：开始、50%（有成功编辑 → 保住可用版本；无 → 先产出可用结果）、75%、最后阶段（剩余 ≤ max(10% 总预算, `finalMinSeconds`)）。文本照搬 suzent `prompts.py:344-362`，用 `createUserMessage`（`source.kind = 'dsh-angel-budget'`）追加在尾部 | `budget/notice` 事件（`details.tier`/`elapsedSeconds`/`remainingSeconds`/`wroteFile`） |
+| **Smart Fold 简化版**（默认关） | `smartFold.enabled=true` 时 `tools/post-execute` 只对 pytest/vitest/go test 的 bash 结果替换 content：连续 ≥ `minPassRun`(6) 个通过条目的段折成 `[... N passing tests folded ...]`；累计折叠 < `minTotalPassEntries`(8) 或节省 < `minSavedBytes`(384) 字节则放弃；失败行永不折叠；原文仍由 dsh 落盘 | `fold/fold` 事件（`details.runner`/`foldedLines`/`savedBytes`）；不修改工具 `value`，不影响 G5/G3 的判定指纹 |
+| **自适应 G3 stepLimit**（默认关） | `g3.adaptive.enabled=true` 时首条用户消息传入即按复杂度评分（文本长度、交付物/引用文件数、算法/结构关键词、需求列表条数）；`stepLimit = clamp(base + score × stepScale, base, maxSteps)`，同时用于无产出连击阈值与回合步数上限 | `g3/config` 事件（`details.kind = 'adaptive-step-limit'`，含 `baseStepLimit`/`effectiveStepLimit`/`complexityScore`/`reasons`）；`snapshot()` 同步暴露 |
 
-所有注入消息用 `createUserMessage` 并带专属 `source.kind`（`dsh-angel` / `dsh-angel-stop`），只追加在尾部；运行期不改系统提示词、工具 schema 或历史消息。
+所有注入消息用 `createUserMessage` 并带专属 `source.kind`（`dsh-angel` / `dsh-angel-stop` / `dsh-angel-budget`），只追加在尾部；运行期不改系统提示词、工具 schema 或历史消息。
+
+### P2 配置示例（隔离 profile 的 `cordis.patch.yml`；均默认关）
+
+```yaml
+g3:
+  enabled: true
+  stepLimit: 10
+  adaptive: { enabled: true, maxSteps: 30, stepScale: 2 }
+g10:
+  enabled: true            # 基准诚信场景；日常建议保持默认关
+  allowLocalhost: true
+budget:
+  enabled: true
+  totalSeconds: 555        # 适配器墙钟 570s 减去 15s 余量
+  finalMinSeconds: 120
+smartFold:
+  enabled: true
+  minPassRun: 6
+  minTotalPassEntries: 8
+  minSavedBytes: 384
+```
 
 ### G9 断言配置示例（隔离 profile 的 `cordis.patch.yml`）
 
@@ -82,12 +111,12 @@ g5:
 | 字段 | 含义 |
 |---|---|
 | `time` / `session` / `turn` / `step` | ISO UTC 时间、会话 id、回合、步号 |
-| `rule` | `g1`–`g9` |
-| `action` | `notice` / `deny` / `steer` / `conclude` / `check-broken` / `gate` / `assert-fail` |
+| `rule` | `g1`–`g10`、`budget`、`fold` |
+| `action` | `notice` / `deny` / `steer` / `conclude` / `check-broken` / `gate` / `assert-fail` / `config` / `fold` |
 | `tool` / `sigHash` / `count` | 工具名、调用签名 sha256（steer 为空）、触发计数 |
 | `details` | 规则相关补充：`kind`、`command`、`exitCode`、`assertionsChecked`、`missing`、`facts`、`verificationCalls` 等 |
 
-`details.kind` 一览：g1 `consecutive-warn` / `consecutive` / `window` / `halt-turn-on-deny`；g2 `cycle` / `cycle-untested`；g3 `warn` / `strong` / `stalled` / `stalled-limit` / `stalled-reject`；g4 `facts`；g5 `conclude` / `check-broken`；g6 `thrash` / `untested`；g7 `differential-required`；g8 `blocks-conclude` / `missing-deliverables`；g9 `assertion-failed`。
+`details.kind` 一览：g1 `consecutive-warn` / `consecutive` / `window` / `halt-turn-on-deny`；g2 `cycle` / `cycle-untested`；g3 `warn` / `strong` / `stalled` / `stalled-limit` / `stalled-reject` / `adaptive-step-limit`；g4 `facts`；g5 `conclude` / `check-broken`；g6 `thrash` / `untested`；g7 `differential-required`；g8 `blocks-conclude` / `missing-deliverables`；g9 `assertion-failed`；g10 `rule`；budget `budget-tier`；fold `test-output-folded`。
 
 ## 适配器
 
@@ -142,6 +171,43 @@ node adapter/dist/adapter.js run --task task.yaml --workspace W --receipts-dir R
 - 来源标注：`plugin/src/*` 移植自 cherryX `devtools/dsh-guard`（prompt C session）；`adapter/src/*` 行为规格来自 cherryX `devtools/dshadapter/main.go`（prompt D session）；`messages.ts` 保留 angelX（MIT）与 hya（MIT）文本署名。
 - cherryX 侧参照物：`docs/community-harness-mechanisms.md`（机制文档，附录 D 为本轮实测）、`docs/prompts/prompt-c-dsh-guard-plugin.md`、`docs/prompts/prompt-d-dsh-angel-trajectory-refinement.md`、`docs/mechanism-porting.md`、`devtools/dsh-guard/`、`devtools/dshadapter/`。
 
-## 未做（P2，待用户决定）
+## P2 实现（2026-12-19，prompt D 第二轮）
 
-G10 规则拦截（`tools/pre-execute` 按可配正则拒绝外联/查解法命令，仅基准诚信场景）、预算步调四级提示（suzent 文本）、Smart Fold 简化版（只折 pytest/vitest/go test 通过段）。
+按用户指示实施原"未做"的 P2 三项，并加入按任务复杂度自适应的 G3 `stepLimit`：
+
+- **G10 规则拦截**：`plugin/src/engine.ts` `matchG10` + `localOnly` 判定，在 G1 计数前拒绝；默认 `g10.enabled=false`，基准诚信场景可开。单测覆盖外联触发、localhost 放行、混合 URL 拒绝、非 bash 放行、关闭路径、自定义/非法正则。
+- **预算步调**：`plugin/src/budget.ts` 照搬 suzent 四级文本（开始 / 50% 未写与已写两版 / 75% / 最后阶段），`engine.budgetCheck()` 按 `deps.now` 时钟每级只发一次；`agent/pre-step` 注入 `source.kind = 'dsh-angel-budget'` 的 `createUserMessage`。单测用注入时钟覆盖四级、跳级、关闭、格式化与自定义最后阈值。
+- **Smart Fold 简化版**：`plugin/src/smartfold.ts` 仅处理 pytest/vitest/go test 输出中的连续通过条目（go test 把 `=== RUN` + `--- PASS:` 视为一个条目），连续 ≥6、累计 ≥8 且节省 ≥384 字节才折；失败行永不折；`tools/post-execute` 只替换 `accept` 决策的 `content`，不碰 `value` 与 `additionalContexts`。单测覆盖三种 runner、失败段保留、三种阈值、非测试命令、关闭路径。
+- **自适应 stepLimit**：`plugin/src/complexity.ts` 按任务文本长度、交付物数、算法/结构关键词、需求列表条数、引用文件数打分，`stepLimit = clamp(base + score × stepScale, base, maxSteps)`，用于无产出连击阈值与回合步数上限；`g3/config/adaptive-step-limit` 事件记录基础值、有效值、分数与理由。单测覆盖关闭、短任务保持基数、复杂任务放宽/封顶、放宽后确实推迟 G3 收尾。
+- **测试**：`npm test` 全绿——插件 52 个（engine 21 + rules 16 + p2 15）、适配器 7 个。
+
+## 记录错题测试（2026-12-19，P2 配置全开）
+
+从 cherryX 文档与本机既有运行记录汇总出"有 agent 做错过的题"共 15 道（pi-nolens 10 败题 + v3-full 3 败题 + dsh 记录 5 题，去重；全部 fixture 存在），用 P2 全开配置串行跑一遍（G1–G9 同 r2，G3 `stepLimit:10` + adaptive `{enabled:true,maxSteps:30,stepScale:2}`，G10 `enabled:true`，budget `{555s,finalMinSeconds:120}`，smartFold 默认阈值；隔离 profile、`E:/tmp/dsh-bench/home`，temp 0/关思考）。
+
+| 题 | pi-nolens | v3-full | andorra | 之前 dsh-angel r2 | **dsh-angel P2** | 调用 | 重复(全参) | 有效 stepLimit | 结束方式 |
+|---|---|---|---|---|---|---|---|---|---|
+| js-alphametics | F/60 | P/4 | P/9 | - | **F** | 15 | 0 | 14 | g3 收尾，G7+G4 steer 后 step15 收尾 |
+| cpp-binary-search-tree | F/60 | P/5 | P/23 | - | **P** | 12 | 0 | 24 | 通过（曾 G4 steer looping） |
+| py-bowling | F/60 | P/4 | P/22 | - | **F** | 21 | 8 | 20 | g3 收尾，G7+G4 steer 后 step21 收尾 |
+| js-bowling | F/60 | P/12 | P/28 | F/13 | **P** | 14（重跑 17） | 2（重跑 1） | 18 | step13 G5 绿（G9 断言通过）+ G7 steer，step14 max-tokens 空文本但判分通过（重跑同样 max-tokens，17 步通过） |
+| js-forth | F/60 | P/4 | P/12 | - | **P** | 7 | 0 | 16 | G7 steer 后差分 |
+| py-pov | F/60 | P/18 | F/421 | P/10 | **F** | 19 | 4 | 24 | step19 G1 拒绝重复探针 → step20 halt |
+| py-react | F/60 | P/6 | - | - | **P** | 9 | 0 | 16 | G7 steer 后差分 |
+| js-react | F/60 | P/3 | - | - | **P** | 8 | 0 | 16 | G7 steer 后差分 |
+| py-transpose | F/60 | P/18 | - | P/8 | **P** | 7 | 1 | 16 | step5 G5 绿（断言）+ G7 steer 后差分 |
+| js-transpose | F/60 | P/4 | - | - | **F** | 17 | 1 | 16 | step16 g3 收尾 + G7/G4 steer 后 step17 收尾 |
+| py-book-store | P/3 | F/20 | P/8 | - | **P** | 10 | 0 | 20 | G7 steer 后差分 |
+| py-hangman | P/4 | F/60 | P/8 | - | **P** | 5 | 0 | 20 | G7 steer 后差分 |
+| cpp-robot-name | P/14 | F/5 | P/24 | - | **P** | 21 | 0 | 20 | step20 g3 收尾 + G4 steer，step21 编辑落地后通过判分 |
+| py-pig-latin | P/3 | P/3 | P/5 | - | **P（主）/ F（重跑）** | 14 / 11 | 3 / 5 | 20 | 主：step11 G5 绿（断言）+ G7 steer，step14 撞后台代理超时（0 usage，判分通过）；重跑：step11 重复 edit 被 G1 拒 + g6 thrash → step12 halt |
+| js-resistor-color-trio | P/5 | P/7 | - | - | **P** | 13 | 0 | 20 | G7 steer 后差分；step11 G4 steer looping |
+
+- 合计（主运行 `dsh-angel-failures`）：**11/15 通过**，192 调用，相同签名重复（完整参数）19（其中 py-bowling 8、py-pov 4、py-pig-latin 3、js-bowling 2、py-transpose 1、js-transpose 1），key400 口径 30；A/B 交替轮数 0；交付物存在 **15/15**（失败题的解答文件也都在盘上，败因是测试未过/未收敛）。
+- 干净重跑 `dsh-angel-failures-fix`（新 label，仅 `js-bowling`、`py-pig-latin`，28 调用、重复 6、事件 8 条）：`js-bowling` 通过（17 调用、重复 1、终态同为 max-tokens 但判分通过）；`py-pig-latin` 失败（11 调用、重复 5，step11 同一 edit 重复被 G1 拒 + g6 thrash，step12 halt）。按重跑计 `py-pig-latin` 则 15 题干净完成结果为 **10/15**；两轮结果均保留，见 `results/dsh-angel-failures*/`。
+- 过程指标：主运行 15 题 192 调用（中位 13/题），输入 2.98M、缓存 95%、输出 58k，agent 墙钟 15.9 分钟。
+- 守卫事件（`results/dsh-angel-failures/guard-events.jsonl`，69 条）：`g3/config/adaptive-step-limit` 15、`budget/notice` 15（全部 tier 1，任务均未到 555s 的 50%）、`g7/steer/differential-required` 12、`g5/conclude` 3（均 `assertionsChecked:1`）、`g4/steer` 6、`g3/conclude/stalled-limit` 8、`g3/notice` warn 6 + strong 2、`g1/deny` 1（py-pov step19）+ `g1/conclude/halt-turn-on-deny` 1。G10 与 Smart Fold 全程零触发（无外联命令；测试命令多为 `pytest -q`/`npm test`，前者无逐条 PASSED 行，后者不在简化折叠范围），无误报。
+- **G7 被执行**：收到 `differential-required` 的题多数在下一/后续步骤写出独立参考差分脚本（py-hangman `/tmp/diff_hangman.py`、py-transpose inline 独立参考、py-react `/tmp/diff_react.py`、js-react `/tmp/diff.test.js`、py-book-store `/tmp/diff_check.py`、js-resistor-color-trio `/tmp/diff.mjs`）。
+- **失败 4 题**：js-alphametics（`node --inspect-brk` 挂住 60s，修复后 7 failed/2 passed 已无步数）、py-bowling（15 failed/16 passed 卡住，重复编辑 8 次）、py-pov（重复探针被 G1 拒绝并 halt；r2 同题曾通过——P2 新增的预算/差分提示使温度 0 轨迹分叉）、js-transpose（step16 仍有 4 条失败用例，g3 收尾）。
+- **对账**：15 题 receipt 与 transcript 的 calls/prompt 完全一致；主运行中 `py-pig-latin` 的 step14 因我启动后台代理时用了默认 600s 超时导致 `ECONNREFUSED`（usage 全 0，无代理行），使 `reconcile.py` 在对齐下一题时出现 1 行错位（missing `[0]` / 后续 missing `[403]`、extra `[6547]` 均为该错位所致）；重跑 `dsh-angel-failures-fix` 单独对账干净：`js-bowling` receipt calls=17/prompt=301305 与 transcript 一致、代理多 1 条标题请求 827；`py-pig-latin` receipt calls=11/prompt=105149 与 transcript 一致、代理多 1 条标题请求 984，missing 全空。其余每任务多 1 条会话标题生成小请求（434–1177 tokens），无其他额外请求。
+- **密钥**：`secret-scan.py` 扫 `dsh-angel-failures` 运行目录、隔离 home、代理目录、`dsh-angel` 仓库共 1537 文件，命中 0。

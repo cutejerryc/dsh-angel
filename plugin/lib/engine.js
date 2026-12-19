@@ -4,9 +4,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { DEFAULT_STATE_CHANGE_PATTERNS, resolveConfig } from './config.js';
+import { assessTaskComplexity } from './complexity.js';
+import { budgetFinalText, budgetHalfNoResultText, budgetHalfWrittenText, budgetStartText, budgetThreeQuarterText, } from './budget.js';
 import { parseDeliverables } from './deliverables.js';
 import { buildSampleTokens, classifyVerificationCommand } from './differential.js';
-import { NO_EDIT_TEXT, RED_TEXT, REPEAT_WARN_TEXT, SAME_BATCH_TEXT, THRASH_TEXT, UNTESTED_TEXT, assertionFailureSummary, cycleText, differentialSteerText, loopStopFact, missingDeliverablesText, stalledText, stopCheckpointText, unproductiveWarnText, } from './messages.js';
+import { NO_EDIT_TEXT, RED_TEXT, REPEAT_WARN_TEXT, SAME_BATCH_TEXT, THRASH_TEXT, UNTESTED_TEXT, assertionFailureSummary, cycleText, differentialSteerText, g10DenyText, loopStopFact, missingDeliverablesText, stalledText, stopCheckpointText, unproductiveWarnText, } from './messages.js';
 import { canonicalArguments, canonicalCall, compilePatterns, matchesAnyPattern, sha256, stripAnsi, } from './util.js';
 const MUTATING_TOOLS = new Set(['edit', 'write', 'apply_patch', 'multi_edit', 'str_replace']);
 function isEditTool(tool) {
@@ -72,6 +74,13 @@ export class GuardEngine {
     exists;
     readTextFile;
     baseDir;
+    now;
+    g10Patterns;
+    stepLimit;
+    complexityScore = 0;
+    complexityReasons = [];
+    sessionStartMs = null;
+    budgetTierSent = 0;
     turn = 0;
     step = 0;
     seq = 0;
@@ -124,6 +133,17 @@ export class GuardEngine {
         this.verificationPatterns = compilePatterns(this.cfg.g5.patterns);
         this.stateChangePatterns = compilePatterns(DEFAULT_STATE_CHANGE_PATTERNS);
         this.baseDir = deps.baseDir ?? process.cwd();
+        this.now = deps.now ?? (() => Date.now());
+        this.stepLimit = this.cfg.g3.stepLimit;
+        this.g10Patterns = [];
+        for (const source of this.cfg.g10.patterns) {
+            try {
+                this.g10Patterns.push({ source, re: new RegExp(source, 'i') });
+            }
+            catch {
+                // A malformed user pattern is ignored rather than crashing the turn.
+            }
+        }
         this.exists = deps.exists ?? ((path) => existsSync(path));
         this.readTextFile = deps.readTextFile ?? ((path) => {
             try {
@@ -162,6 +182,11 @@ export class GuardEngine {
             verificationCount: this.verificationCount,
             independentVerificationCount: this.independentVerificationCount,
             g7SteeredTurn: this.g7SteeredTurn,
+            stepLimit: this.stepLimit,
+            baseStepLimit: this.cfg.g3.stepLimit,
+            complexityScore: this.complexityScore,
+            complexityReasons: [...this.complexityReasons],
+            budgetTierSent: this.budgetTierSent,
         };
     }
     setStep(turn, step) {
@@ -192,14 +217,38 @@ export class GuardEngine {
         }
         this.step = step;
     }
-    /** Capture the first user message: G8 deliverable list and G7 task sample tokens. */
+    /** Capture the first user message: G8 deliverable list, G7 task sample tokens, adaptive G3 step limit. */
     onTaskText(text) {
         if (this.deliverablesParsed)
-            return;
+            return [];
         this.deliverablesParsed = true;
         this.taskText = text ?? '';
         this.sampleTokens = buildSampleTokens(this.taskText);
         this.deliverables = parseDeliverables(this.taskText);
+        const events = [];
+        if (this.cfg.g3.enabled && this.cfg.g3.adaptive.enabled) {
+            const assessment = assessTaskComplexity(this.taskText, this.deliverables, this.cfg.g3.stepLimit, this.cfg.g3.adaptive);
+            this.stepLimit = assessment.stepLimit;
+            this.complexityScore = assessment.score;
+            this.complexityReasons = assessment.reasons;
+            events.push({
+                rule: 'g3',
+                action: 'config',
+                tool: '',
+                sigHash: '',
+                count: assessment.score,
+                turn: this.turn,
+                step: this.step,
+                details: {
+                    kind: 'adaptive-step-limit',
+                    baseStepLimit: this.cfg.g3.stepLimit,
+                    effectiveStepLimit: assessment.stepLimit,
+                    complexityScore: assessment.score,
+                    reasons: assessment.reasons,
+                },
+            });
+        }
+        return events;
     }
     onUserMessage() {
         this.consecutive = { count: 0 };
@@ -219,6 +268,81 @@ export class GuardEngine {
         if (!this.cfg.g8.enabled)
             return [];
         return this.deliverables.filter((path) => !this.fileExists(path));
+    }
+    matchG10(command) {
+        if (!command)
+            return null;
+        let matched = null;
+        for (const { source, re } of this.g10Patterns) {
+            re.lastIndex = 0;
+            if (re.test(command)) {
+                matched = source;
+                break;
+            }
+        }
+        if (matched === null)
+            return null;
+        if (this.cfg.g10.allowLocalhost && isLocalOnlyCommand(command))
+            return null;
+        return matched;
+    }
+    /** suzent-style four-level budget pacing; each tier is emitted at most once. */
+    budgetCheck() {
+        if (!this.cfg.budget.enabled)
+            return null;
+        const now = this.now();
+        if (this.sessionStartMs === null)
+            this.sessionStartMs = now;
+        const totalSeconds = Math.max(1, this.cfg.budget.totalSeconds);
+        const totalMs = totalSeconds * 1000;
+        const elapsedMs = Math.max(0, now - this.sessionStartMs);
+        const remainingMs = Math.max(0, totalMs - elapsedMs);
+        const fraction = elapsedMs / totalMs;
+        const finalThresholdMs = Math.max(totalMs * 0.10, Math.max(0, this.cfg.budget.finalMinSeconds) * 1000);
+        let tier = 1;
+        if (remainingMs <= finalThresholdMs)
+            tier = 4;
+        else if (fraction >= 0.75)
+            tier = 3;
+        else if (fraction >= 0.5)
+            tier = 2;
+        if (tier <= this.budgetTierSent)
+            return null;
+        this.budgetTierSent = tier;
+        const elapsedSeconds = Math.floor(elapsedMs / 1000);
+        const remainingSeconds = Math.ceil(remainingMs / 1000);
+        let text;
+        if (tier === 1)
+            text = budgetStartText(totalSeconds);
+        else if (tier === 2) {
+            text = this.editedSuccessfully
+                ? budgetHalfWrittenText(elapsedSeconds, remainingSeconds)
+                : budgetHalfNoResultText(elapsedSeconds, remainingSeconds);
+        }
+        else if (tier === 3)
+            text = budgetThreeQuarterText(remainingSeconds);
+        else
+            text = budgetFinalText(remainingSeconds);
+        return {
+            text,
+            event: {
+                rule: 'budget',
+                action: 'notice',
+                tool: '',
+                sigHash: '',
+                count: tier,
+                turn: this.turn,
+                step: this.step,
+                details: {
+                    kind: 'budget-tier',
+                    tier,
+                    elapsedSeconds,
+                    remainingSeconds,
+                    totalSeconds,
+                    wroteFile: this.editedSuccessfully,
+                },
+            },
+        };
     }
     resolvePath(path) {
         return isAbsolute(path) ? path : resolve(this.baseDir, path);
@@ -284,6 +408,24 @@ export class GuardEngine {
             g1WarnCount: 0,
         };
         const events = [];
+        if (this.cfg.g10.enabled && input.tool === 'bash') {
+            const command = commandOf(input.arguments);
+            const matched = this.matchG10(command);
+            if (matched !== null) {
+                meta.denied = true;
+                events.push({
+                    rule: 'g10',
+                    action: 'deny',
+                    tool: input.tool,
+                    sigHash,
+                    count: 1,
+                    turn: meta.turn,
+                    step: meta.step,
+                    details: { kind: 'rule', pattern: matched, command: command.slice(0, 300) },
+                });
+                return { decision: 'deny', reason: g10DenyText(matched), meta, events };
+            }
+        }
         if (this.consecutive.sigHash === sigHash)
             this.consecutive.count += 1;
         else
@@ -638,8 +780,8 @@ export class GuardEngine {
             this.maxUnproductiveStreak = Math.max(this.maxUnproductiveStreak, this.unproductiveStreak);
         }
         if (this.cfg.g3.enabled && !greenConclude) {
-            const overStepLimit = meta.step >= this.cfg.g3.stepLimit;
-            if (this.unproductiveStreak >= this.cfg.g3.stepLimit || overStepLimit) {
+            const overStepLimit = meta.step >= this.stepLimit;
+            if (this.unproductiveStreak >= this.stepLimit || overStepLimit) {
                 if (!this.stalled) {
                     this.stalled = true;
                     this.lastStalledEventSeq = meta.seq;
@@ -656,7 +798,7 @@ export class GuardEngine {
                         count: this.unproductiveStreak,
                         turn: meta.turn,
                         step: meta.step,
-                        details: { kind: 'stalled-limit', step: meta.step, lastVerifier: this.lastVerificationSummary },
+                        details: { kind: 'stalled-limit', step: meta.step, stepLimit: this.stepLimit, lastVerifier: this.lastVerificationSummary },
                     });
                 }
                 else if (!executable) {
@@ -1000,4 +1142,22 @@ export class GuardEngine {
             });
         }
     }
+}
+function isLocalhostUrl(raw) {
+    try {
+        const url = new URL(raw);
+        if (url.protocol === 'file:')
+            return true;
+        const host = url.hostname.toLowerCase();
+        return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host === '0.0.0.0';
+    }
+    catch {
+        return false;
+    }
+}
+function isLocalOnlyCommand(command) {
+    const urls = command.match(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>|;)]+/gi) ?? [];
+    if (urls.length > 0)
+        return urls.every(isLocalhostUrl);
+    return /\b(?:localhost|127\.0\.0\.1|0\.0\.0\.0)\b|\[::1\]/i.test(command);
 }

@@ -1,0 +1,66 @@
+{
+  "runDir": "E:/tmp/polyglot-work/runs/dsh-angel-failures-fix",
+  "solved": 1,
+  "totalTasks": 2,
+  "totalCalls": 28,
+  "repeatedTotalDshstatsKey": 8,
+  "repeatedTotalFullArgs": 6,
+  "tasks": [
+    {
+      "task": "js-bowling",
+      "passed": true,
+      "calls": 17,
+      "turns": 17,
+      "terminatedBy": "error",
+      "summary": "30 passed, 30 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "bowling.js"
+      ],
+      "repeatedTotalDshstatsKey": 3,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 1,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "read",
+        "count": 2,
+        "preview": "{\"file_path\":\"bowling.js\"}"
+      },
+      "alternationRounds": 0,
+      "input": 301305,
+      "cached": 288320
+    },
+    {
+      "task": "py-pig-latin",
+      "passed": false,
+      "calls": 11,
+      "turns": 11,
+      "terminatedBy": "error",
+      "summary": "2 failed, 20 passed in 0.35s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pig_latin.py"
+      ],
+      "repeatedTotalDshstatsKey": 5,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 5,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 3,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 105149,
+      "cached": 100672
+    }
+  ],
+  "guardEvents": {
+    "budget/notice/budget-tier": 2,
+    "g1/conclude/halt-turn-on-deny": 1,
+    "g1/deny/consecutive": 1,
+    "g3/config/adaptive-step-limit": 2,
+    "g6/notice/thrash": 1,
+    "g7/steer/differential-required": 1
+  }
+}
