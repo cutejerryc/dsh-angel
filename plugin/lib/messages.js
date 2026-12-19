@@ -12,6 +12,16 @@
 // on DeepSeek, so every notice below stays a complete, concrete instruction.
 // G7/G8/G9 texts are original to dsh-angel (prompt D session), written from the
 // trajectory evidence in cherryX docs/community-harness-mechanisms.md appendices B/C.
+// G11 texts (community-harness follow-up):
+//   RED_STREAK and FINAL_MILE are ported from angelX (MIT License,
+//   https://github.com/newjordan/angelX), cockpit/book/v_verification.book
+//   (VERIFICATION RECOVERY) and cockpit/src/agent/harness/book/d3456_advisories.rs
+//   (FINAL-MILE BUDGET ACTIVE).
+//   The probe-spiral and per-file edit-thrash detectors follow the mechanisms in
+//   Andorra Code 0.1.28 (cycle-detector.js: shell_churn / edit_thrash) and the
+//   "read-spiral protection" named in the Nomos adapter; the wording here is
+//   dsh-angel's own and keeps the full-sentence style the angelX author found
+//   load-bearing on DeepSeek.
 export const SAME_BATCH_TEXT = [
     "You've repeated the same tool call several times with no new result — you're stuck in a loop, not converging.",
     'Break the pattern deliberately: (1) state the key assumption your current approach depends on, then test the OPPOSITE hypothesis; (2) if that doesn\'t fit, reframe the problem by analogy to a different domain and see what that suggests; (3) or attack it with a different tool entirely.',
@@ -119,5 +129,59 @@ export function g10DenyText(pattern) {
     return [
         `BLOCKED BY HARNESS RULE: this command matches the benchmark-integrity rule (${pattern}), which forbids external network access or solution lookup.`,
         'Solve the task locally with the files and tools provided. If a local endpoint is genuinely required, address it as localhost / 127.0.0.1.',
+    ].join('\n');
+}
+export function probeSpiralText(streak, lastConclusion, denyProbes) {
+    return [
+        `PROBE BUDGET SPENT: ${streak} consecutive tool calls inspected or probed without editing a source file or running the project verifier. The last verifier result was: ${lastConclusion}.`,
+        'Stop open-ended shell trial-and-error. Read the failing diagnostic, write the clean fix with edit or write, and run the project verifier again, or report the concrete blocker if you truly cannot proceed.',
+        'A scratch probe that returns one more printed value is not progress toward a working deliverable.',
+        denyProbes
+            ? 'Further non-mutating shell probes will be refused until you edit a source file or run the project verifier.'
+            : '',
+    ].filter(Boolean).join('\n');
+}
+export function probeDeniedText(streak, lastConclusion) {
+    return [
+        `PROBE BUDGET EXHAUSTED: ${streak} consecutive calls inspected or probed without editing a source file or running the project verifier (last verifier result: ${lastConclusion}).`,
+        'This shell probe was refused and did not run. The next call must edit the source with edit or write, run the project verification command, or report the concrete blocker. Further non-mutating shell probes will also be refused.',
+    ].join('\n');
+}
+// Ported from angelX d3456 advisories POST_EDIT (MIT, cockpit/src/agent/harness/book/d3456_advisories.rs).
+export function postEditText(file) {
+    return [
+        `POST-EDIT LOGIC REVIEW. An edit just landed in ${file}; review it logically before running the verifier.`,
+        'Trace the changed code in one or two lines: the state transitions, invariants, empty and boundary cases, and error paths implied by the task statement.',
+        'Fix the code that implements the required behavior at its source rather than patching one example in place.',
+        'Then run one smallest relevant verifier from the project\'s existing test entry point. This is a review pause, not a stop: keep working until the verifier confirms the behavior.',
+    ].join('\n');
+}
+export function filteredFailureText(lastConclusion, firstFailure) {
+    return [
+        `VERIFICATION OUTPUT IS FILTERED: the verification command you just ran pipes its output through a display filter, so the expected/received diagnostic was cut off (last result: ${lastConclusion}${firstFailure ? `; first failing case: ${firstFailure}` : ''}).`,
+        'Re-run the same project verifier without any pipe or grep, and read the first failing case\'s full expected versus actual output before you change code again.',
+        'Do not guess at the fix from a test count or a list of failing names alone: the exact mismatch is already printed by the verifier and is not in the output you kept.',
+    ].join('\n');
+}
+export function editThrashText(file, editCount, lastConclusion, firstFailure) {
+    return [
+        `STRATEGY RESET REQUIRED: ${editCount} edits to ${file} since the last passing verification, and the tests still fail (last result: ${lastConclusion}${firstFailure ? `; first failing case: ${firstFailure}` : ''}).`,
+        'Stop making incremental tweaks. Re-read the original task requirements word-for-word, audit any assumption or simplification you added that was not requested, inspect the first failing diagnostic, and write a clean first-principles replacement with edit or write in one shot.',
+        'Do not weaken or delete correctness checks. After the replacement, run the project verifier again; if it still fails, fix only the concrete defect its diagnostics name.',
+    ].join('\n');
+}
+export function redStreakText(streak, lastConclusion, firstFailure) {
+    return [
+        `VERIFICATION RECOVERY: ${streak} consecutive verification failures detected (last result: ${lastConclusion}${firstFailure ? `; first failing case: ${firstFailure}` : ''}).`,
+        'Pause speculative edits and inspect the first failing diagnostic.',
+        'If errors span multiple functions, types, or assumptions, stop micro-patching and rewrite the module cleanly with write instead of accumulating small trial-and-error patches.',
+        'Do not re-run tests without changing code: read the failure, change the code, then run the verifier again.',
+    ].join('\n');
+}
+export function finalMileText(step, stepLimit, editedThisTurn) {
+    return [
+        `FINAL-MILE BUDGET ACTIVE. The workspace ${editedThisTurn ? 'has changed and the turn is' : 'has not been edited yet and the turn is'} near its horizon (step ${step} of ${stepLimit}).`,
+        'Stop broad inspection. Run the smallest relevant verifier now; if it fails, make only the concrete fix supported by its diagnostics, verify again, then return an honest final answer.',
+        'Do not spend the remaining calls re-reading known context or probing.',
     ].join('\n');
 }

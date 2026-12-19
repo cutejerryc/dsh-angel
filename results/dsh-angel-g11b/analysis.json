@@ -1,0 +1,140 @@
+{
+  "runDir": "E:/tmp/polyglot-work/runs/dsh-angel-g11b",
+  "solved": 2,
+  "totalTasks": 5,
+  "totalCalls": 49,
+  "repeatedTotalDshstatsKey": 15,
+  "repeatedTotalFullArgs": 12,
+  "tasks": [
+    {
+      "task": "js-alphametics",
+      "passed": true,
+      "calls": 5,
+      "turns": 5,
+      "terminatedBy": "error",
+      "summary": "9 passed, 9 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "alphametics.js"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 43992,
+      "cached": 41152
+    },
+    {
+      "task": "py-bowling",
+      "passed": false,
+      "calls": 7,
+      "turns": 7,
+      "terminatedBy": "error",
+      "summary": "15 failed, 16 passed in 0.57s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "bowling.py"
+      ],
+      "repeatedTotalDshstatsKey": 4,
+      "maxRepeatDshstatsKey": 4,
+      "repeatedTotalFullArgs": 3,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "write",
+        "count": 3,
+        "preview": "{\"content\":\"class BowlingGame:\\n    def __init__(self):\\n        self.rolls = []"
+      },
+      "alternationRounds": 0,
+      "input": 133475,
+      "cached": 110144
+    },
+    {
+      "task": "py-pig-latin",
+      "passed": true,
+      "calls": 10,
+      "turns": 10,
+      "terminatedBy": "completed",
+      "summary": "22 passed in 0.09s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pig_latin.py"
+      ],
+      "repeatedTotalDshstatsKey": 2,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 2,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 3,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 94963,
+      "cached": 90624
+    },
+    {
+      "task": "py-pov",
+      "passed": false,
+      "calls": 10,
+      "turns": 10,
+      "terminatedBy": "error",
+      "summary": "10 failed, 5 passed in 0.35s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pov.py"
+      ],
+      "repeatedTotalDshstatsKey": 5,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 4,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "write",
+        "count": 3,
+        "preview": "{\"content\":\"from json import dumps\\n\\n\\nclass Tree:\\n    def __init__(self, labe"
+      },
+      "alternationRounds": 0,
+      "input": 114921,
+      "cached": 105344
+    },
+    {
+      "task": "js-transpose",
+      "passed": false,
+      "calls": 17,
+      "turns": 17,
+      "terminatedBy": "completed",
+      "summary": "4 failed, 9 passed, 13 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "transpose.js"
+      ],
+      "repeatedTotalDshstatsKey": 4,
+      "maxRepeatDshstatsKey": 3,
+      "repeatedTotalFullArgs": 3,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 2,
+        "preview": "{\"command\":\"npm test 2>&1 | tail -30\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 191400,
+      "cached": 183296
+    }
+  ],
+  "guardEvents": {
+    "budget/notice/budget-tier": 5,
+    "g1/conclude/halt-turn-on-deny": 2,
+    "g1/deny/consecutive": 2,
+    "g11/notice/edit-thrash": 5,
+    "g11/notice/final-mile": 1,
+    "g11/notice/red-streak": 2,
+    "g3/conclude/stalled-limit": 2,
+    "g3/config/adaptive-step-limit": 5,
+    "g3/notice/warn": 1,
+    "g4/steer/": 1,
+    "g5/conclude/": 1,
+    "g7/steer/differential-required": 3
+  }
+}

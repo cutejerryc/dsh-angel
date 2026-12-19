@@ -8,6 +8,11 @@
 //   suzent-style four-level budget pacing,
 //   pi-prime style simplified Smart Fold for pytest/vitest/go test pass runs,
 //   adaptive G3 step limit from task complexity.
+// G11 additions (2026-12-19, community-harness follow-up):
+//   non-convergence circuit breaker: probe-spiral budget (Andorra cycle-detector
+//   shell churn + nomos read-spiral protection), per-file edit thrash since the
+//   last passing verification (Andorra edit_thrash), RED_STREAK and FINAL_MILE
+//   advisories ported from angelX (MIT).
 export const DEFAULT_VERIFICATION_PATTERNS = [
     '\\bpytest\\b',
     '\\bpython(?:3)?\\s+-m\\s+(?:pytest|unittest)\\b',
@@ -98,6 +103,17 @@ export const DEFAULT_CONFIG = {
         patterns: DEFAULT_G10_PATTERNS,
         allowLocalhost: true,
     },
+    g11: {
+        enabled: true,
+        probeStreak: 8,
+        denyProbes: false,
+        filteredFailureNotice: false,
+        postEdit: false,
+        editThrash: 4,
+        editThrashCooldown: 2,
+        redStreak: 3,
+        finalMileSteps: 4,
+    },
     budget: {
         enabled: false,
         totalSeconds: 600,
@@ -130,6 +146,7 @@ export function resolveConfig(input) {
         g7: mergeRule(DEFAULT_CONFIG.g7, raw.g7),
         g8: mergeRule(DEFAULT_CONFIG.g8, raw.g8),
         g10: mergeRule(DEFAULT_CONFIG.g10, raw.g10),
+        g11: mergeRule(DEFAULT_CONFIG.g11, raw.g11),
         budget: mergeRule(DEFAULT_CONFIG.budget, raw.budget),
         smartFold: mergeRule(DEFAULT_CONFIG.smartFold, raw.smartFold),
     };

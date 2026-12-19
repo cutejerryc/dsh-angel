@@ -1,0 +1,146 @@
+{
+  "runDir": "E:/tmp/polyglot-work/runs/dsh-angel-g11d",
+  "solved": 1,
+  "totalTasks": 5,
+  "totalCalls": 103,
+  "repeatedTotalDshstatsKey": 41,
+  "repeatedTotalFullArgs": 23,
+  "tasks": [
+    {
+      "task": "js-alphametics",
+      "passed": true,
+      "calls": 17,
+      "turns": 17,
+      "terminatedBy": "completed",
+      "summary": "9 passed, 9 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "alphametics.js"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 332930,
+      "cached": 320896
+    },
+    {
+      "task": "py-bowling",
+      "passed": false,
+      "calls": 19,
+      "turns": 19,
+      "terminatedBy": "error",
+      "summary": "20 failed, 11 passed in 0.64s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "bowling.py"
+      ],
+      "repeatedTotalDshstatsKey": 10,
+      "maxRepeatDshstatsKey": 6,
+      "repeatedTotalFullArgs": 9,
+      "maxRepeatFullArgs": 5,
+      "topRepeat": {
+        "tool": "write",
+        "count": 5,
+        "preview": "{\"content\":\"class BowlingGame:\\n    def __init__(self):\\n        self.rolls = []"
+      },
+      "alternationRounds": 0,
+      "input": 661585,
+      "cached": 615424
+    },
+    {
+      "task": "py-pig-latin",
+      "passed": false,
+      "calls": 22,
+      "turns": 22,
+      "terminatedBy": "error",
+      "summary": "2 failed, 20 passed in 0.39s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pig_latin.py"
+      ],
+      "repeatedTotalDshstatsKey": 9,
+      "maxRepeatDshstatsKey": 4,
+      "repeatedTotalFullArgs": 9,
+      "maxRepeatFullArgs": 4,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 4,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 256597,
+      "cached": 248192
+    },
+    {
+      "task": "py-pov",
+      "passed": false,
+      "calls": 27,
+      "turns": 27,
+      "terminatedBy": "completed",
+      "summary": "11 failed, 4 passed in 0.49s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pov.py"
+      ],
+      "repeatedTotalDshstatsKey": 17,
+      "maxRepeatDshstatsKey": 17,
+      "repeatedTotalFullArgs": 1,
+      "maxRepeatFullArgs": 2,
+      "topRepeat": {
+        "tool": "read",
+        "count": 2,
+        "preview": "{\"file_path\":\"pov.py\"}"
+      },
+      "alternationRounds": 0,
+      "input": 489708,
+      "cached": 471744
+    },
+    {
+      "task": "js-transpose",
+      "passed": false,
+      "calls": 18,
+      "turns": 18,
+      "terminatedBy": "error",
+      "summary": "5 failed, 8 passed, 13 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "transpose.js"
+      ],
+      "repeatedTotalDshstatsKey": 5,
+      "maxRepeatDshstatsKey": 5,
+      "repeatedTotalFullArgs": 4,
+      "maxRepeatFullArgs": 4,
+      "topRepeat": {
+        "tool": "write",
+        "count": 4,
+        "preview": "{\"content\":\"//\\n// This is only a SKELETON file for the 'Transpose' exercise. It"
+      },
+      "alternationRounds": 0,
+      "input": 225203,
+      "cached": 215744
+    }
+  ],
+  "guardEvents": {
+    "budget/notice/budget-tier": 5,
+    "g1/conclude/halt-turn-on-deny": 2,
+    "g1/deny/consecutive": 6,
+    "g11/notice/edit-thrash": 6,
+    "g11/notice/filtered-failure": 4,
+    "g11/notice/final-mile": 5,
+    "g11/notice/post-edit": 5,
+    "g11/notice/probe-spiral": 4,
+    "g11/notice/red-streak": 3,
+    "g3/conclude/stalled-limit": 4,
+    "g3/conclude/stalled-reject": 1,
+    "g3/config/adaptive-step-limit": 5,
+    "g3/notice/stalled": 2,
+    "g3/notice/strong": 1,
+    "g3/notice/warn": 4,
+    "g4/steer/": 2,
+    "g6/notice/thrash": 2,
+    "g7/steer/differential-required": 2
+  }
+}

@@ -1,6 +1,14 @@
 // Ported from cherryX devtools/dsh-guard (prompt C session).
 // G7/G8/G9 additions are from dsh-angel (prompt D session):
 //   G7 differential verification steer, G8 deliverable gate, G9 value assertions.
+// G11 additions (community-harness follow-up):
+//   probe-spiral budget and per-file edit thrash (Andorra Code 0.1.28 cycle-detector
+//   shell_churn / edit_thrash; Nomos read-spiral protection), RED_STREAK,
+//   FINAL_MILE and POST_EDIT advisories (angelX, MIT), verification verdict
+//   parsing and replayable-command normalization (Andorra Code checks.js).
+// Probe-spiral stays advisory by default: angelX's advisory book records that a
+// DeepSeek polyglot build solved 26/26 with voiced advice only, while builds
+// that turned the same nudges into stops/denials lost hard tasks to probe loops.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
@@ -25,9 +33,16 @@ import {
   assertionFailureSummary,
   cycleText,
   differentialSteerText,
+  editThrashText,
+  filteredFailureText,
+  finalMileText,
   g10DenyText,
   loopStopFact,
   missingDeliverablesText,
+  postEditText,
+  probeDeniedText,
+  probeSpiralText,
+  redStreakText,
   stalledText,
   stopCheckpointText,
   unproductiveWarnText,
@@ -41,7 +56,7 @@ import {
   stripAnsi,
 } from './util.js'
 
-export type RuleId = 'g1' | 'g2' | 'g3' | 'g4' | 'g5' | 'g6' | 'g7' | 'g8' | 'g9' | 'g10' | 'budget' | 'fold'
+export type RuleId = 'g1' | 'g2' | 'g3' | 'g4' | 'g5' | 'g6' | 'g7' | 'g8' | 'g9' | 'g10' | 'g11' | 'budget' | 'fold'
 export type GuardAction = 'notice' | 'deny' | 'steer' | 'conclude' | 'check-broken' | 'gate' | 'assert-fail' | 'config' | 'fold'
 
 export interface GuardEvent {
@@ -131,6 +146,7 @@ interface HistoryEntry {
   isEdit: boolean
   isVerification: boolean
   isError: boolean
+  denied?: boolean
 }
 
 interface CycleObservation {
@@ -159,6 +175,122 @@ function isEditTool(tool: string): boolean {
 
 function commandOf(args: any): string {
   return typeof args?.command === 'string' ? args.command : ''
+}
+
+// Adopted from Andorra Code checks.js (replayableTestRun / stripOutputFilter):
+// pipe stages that only trim or display output do not change which test run a
+// command represents, so prior-failure accounting groups them together.
+export function normalizeVerificationCommand(command: string): string {
+  let next = command.trim()
+  for (let i = 0; i < 5; i += 1) {
+    const before = next
+    next = next
+      .replace(/^cd\s+[^\s;&]+\s*&&\s*/i, '')
+      .replace(/\s*2>&1\s*$/i, '')
+      .replace(/\s*\|\s*(?:tail|head)(?:\s+-n\s*\d+|\s+-\d+|\s+-c\s+\d+)?\s*$/i, '')
+      .replace(/\s*\|\s*(?:cat|sed\s+-n\s+(?:'[^']*'|"[^"]*"|[0-9,$]+))\s*$/i, '')
+      .replace(/\s*\|\s*(?:e?grep|rg)\b.*$/i, '')
+      .replace(/\s*2>&1\s*$/i, '')
+      .trim()
+    if (next === before) break
+  }
+  return next.replace(/\s+/g, ' ')
+}
+
+// Runner family, used so a green run still counts as "after a prior failure"
+// when the display pipeline around the same runner changed (e.g. tail -30 vs
+// tail -12). Andorra Code's checks.js replays the runner command itself.
+export function verificationFamily(command: string): string {
+  const segments = normalizeVerificationCommand(command).toLowerCase().split(/[;&]+|\|\|?/).map((part) => part.trim())
+  const runner = (part: string): string | null => {
+    if (/\bpytest\b/.test(part) || /python\d*\s+-m\s+pytest/.test(part)) return 'pytest'
+    if (/\bunittest\b/.test(part) || /python\d*\s+-m\s+unittest/.test(part)) return 'unittest'
+    if (/\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|t)\b/.test(part)) return 'npm-test'
+    if (/\b(?:vitest)\b/.test(part)) return 'vitest'
+    if (/\b(?:jest)\b/.test(part)) return 'jest'
+    if (/\b(?:mocha|ava)\b/.test(part)) return 'mocha'
+    if (/\bnode\s+--test\b|\b--test\b/.test(part)) return 'node-test'
+    if (/\bgo\s+test\b/.test(part)) return 'go-test'
+    if (/\bcargo\s+(?:test|nextest)\b/.test(part)) return 'cargo-test'
+    if (/\bctest\b/.test(part)) return 'ctest'
+    if (/\bmake\s+(?:test|check)\b/.test(part)) return 'make-test'
+    if (/\b(?:dotnet|mix|dart|zig\s+build)\s+test\b/.test(part)) return 'other-test'
+    return null
+  }
+  for (const segment of segments) {
+    const family = runner(segment)
+    if (family) return family
+  }
+  return normalizeVerificationCommand(command).toLowerCase()
+}
+
+// A verification command whose output is piped through head/tail/grep/sed
+// discards the expected/received diff the model needs to diagnose a failure.
+// Andorra Code checks.js treats the same pipe stages as display-only filters
+// (stripOutputFilter); the advisory below asks for the unfiltered output.
+export function hasDisplayFilter(command: string): boolean {
+  const c = command.trim()
+  if (!c) return false
+  return /\|\s*(?:tail|head|cat|more|less|sort|uniq|cut|tr|wc|awk|sed\s+-n|(?:e?grep|rg)\b)/i.test(c)
+}
+
+// Heredoc bodies (`cat > /tmp/x.mjs <<'EOF' ... EOF`) are data, not shell
+// syntax; scanning them as shell made JS arrow functions (`=>`) look like
+// redirects and hid a probe loop behind a false "mutating shell" verdict.
+export function stripHeredocBodies(command: string): string {
+  const lines = command.split(/\r?\n/)
+  const out: string[] = []
+  let delimiter: string | null = null
+  for (const line of lines) {
+    if (delimiter !== null) {
+      if (line.trim() === delimiter) delimiter = null
+      continue
+    }
+    out.push(line)
+    const match = line.match(/<<-?(?!<)\s*(['"]?)([A-Za-z_][A-Za-z0-9_]*)\1/)
+    if (match) delimiter = match[2]
+  }
+  return out.join('\n')
+}
+
+function maskQuotedSpans(command: string): string {
+  return command.replace(/'(?:[^']|'\\'')*'|"(?:[^"\\]|\\.)*"/g, (span) => ' '.repeat(span.length))
+}
+
+// Shell commands that edit workspace files count as productive work rather
+// than probes (sed -i, tee, redirects to non-scratch targets, patch).
+export function looksMutatingShell(command: string): boolean {
+  const raw = stripHeredocBodies(command).trim()
+  if (!raw) return false
+  const c = maskQuotedSpans(raw)
+  if (/\bsed\s+(?:-[A-Za-z]*i\b|--in-place)|\bperl\s+-[A-Za-z]*i/.test(c)) {
+    const sedTargets = raw.match(/\bsed\s+(?:-[A-Za-z]*i\b|--in-place)[^\n;|&]*/gi) ?? []
+    return sedTargets.some((part) => {
+      const tokens = part.trim().split(/\s+/)
+      const target = tokens[tokens.length - 1] ?? ''
+      return !/^(?:\/tmp\/|\/var\/tmp\/)/i.test(target)
+    })
+  }
+  if (/\bpatch\b|\btee\s+(?!\/dev\/null)/.test(c)) return true
+  const redirect = /(?<![=<>-])(?:>>?)(?!=)|\bout-file\b|\bset-content\b|\badd-content\b/gi
+  let match: RegExpExecArray | null
+  while ((match = redirect.exec(c)) !== null) {
+    const rest = raw.slice(match.index + match[0].length).split(/[\n;|&]/)[0] ?? ''
+    const first = rest.trim().split(/\s+/)[0] ?? ''
+    const target = first.replace(/^["']|["']$/g, '')
+    if (!target || target.startsWith('-') || target === '/dev/null' || target === 'nul' || target === '$null') continue
+    if (/^(?:\/tmp\/|\/var\/tmp\/|\$TMP|%TEMP%|%TMP%|[A-Za-z]:\\.*\\[Tt]emp\\)/i.test(target)) continue
+    return true
+  }
+  return false
+}
+
+// Andorra Code checks.js hasEmptyTestRunSummary: an exit-0 run that executed
+// zero tests is not a green verification.
+export function looksLikeEmptyTestRun(text: string): boolean {
+  const clean = stripAnsi(text)
+  if (/\b[1-9]\d*\s+passed\b/i.test(clean)) return false
+  return /(?:^|\n)\s*(?:no tests ran|no tests? (?:found|collected)|collected 0 items|Ran 0 tests?|\[no test files\]|Tests:\s+0 passed|test result: ok\. 0 passed|0 passed[^\n]*0 failed)/i.test(clean)
 }
 
 export function parseFailureSignatures(text: string): string[] {
@@ -239,6 +371,15 @@ export class GuardEngine {
   private seenFailures = new Set<string>()
   private seenStateChanges = new Set<string>()
   private editCounts = new Map<string, number>()
+  // G11 state
+  private probeStreak = 0
+  private editsSinceVerification = new Map<string, number>()
+  private editThrashAlerted = new Map<string, number>()
+  private familySawFailure = new Map<string, boolean>()
+  private lastFailureFirst: string | null = null
+  private finalMileSent = false
+  private filteredFailureAdvised = new Set<string>()
+  private postEditSent = false
 
   private editedThisTurn = false
   private editedSinceTest = false
@@ -334,6 +475,9 @@ export class GuardEngine {
       complexityScore: this.complexityScore,
       complexityReasons: [...this.complexityReasons],
       budgetTierSent: this.budgetTierSent,
+      probeStreak: this.probeStreak,
+      editsSinceVerification: Object.fromEntries(this.editsSinceVerification),
+      finalMileSent: this.finalMileSent,
     }
   }
 
@@ -360,9 +504,14 @@ export class GuardEngine {
         this.g8SteerTurn = 0
         this.g8SteersThisTurn = 0
         this.g1HaltPending = false
+        this.probeStreak = 0
+        this.finalMileSent = false
+        this.filteredFailureAdvised.clear()
+        this.postEditSent = false
       }
       this.turn = turn
     }
+    if (step !== this.step && this.concludedTurnReason === 'stalled') this.concludedTurnReason = null
     this.step = step
   }
 
@@ -412,6 +561,9 @@ export class GuardEngine {
     this.lastDenySeq = 0
     this.lastDenySignature = ''
     this.g1HaltPending = false
+    this.probeStreak = 0
+    this.filteredFailureAdvised.clear()
+    this.postEditSent = false
   }
 
   missingDeliverables(): string[] {
@@ -499,7 +651,9 @@ export class GuardEngine {
   // (error results never do), so a stalled turn whose last call was refused
   // ends here instead of letting the model keep issuing refused calls.
   preStepReject(): GuardEvent | null {
-    if (this.concludedTurnReason !== null) return null
+    // A G1 halt must still fire after a stalled G3 conclusion: when a steer
+    // pulls the model into another step, repeated refused calls would otherwise
+    // loop without the turn ending.
     if (this.cfg.g1.enabled && this.cfg.g1.haltTurnOnDeny && this.g1HaltPending) {
       this.g1HaltPending = false
       return {
@@ -513,6 +667,7 @@ export class GuardEngine {
         details: { kind: 'halt-turn-on-deny', step: this.step, deniedTool: this.g1HaltTool },
       }
     }
+    if (this.concludedTurnReason !== null) return null
     if (!this.cfg.g3.enabled) return null
     if (!this.stalled || !this.stalledOnDenied) return null
     this.stalledOnDenied = false
@@ -566,6 +721,26 @@ export class GuardEngine {
       }
     }
 
+    if (this.cfg.g11.enabled && this.cfg.g11.denyProbes
+      && this.probeStreak >= Math.max(1, Math.trunc(this.cfg.g11.probeStreak))
+      && input.tool === 'bash'
+      && !matchesAnyPattern(commandOf(input.arguments), this.verificationPatterns)
+      && !looksMutatingShell(commandOf(input.arguments))) {
+      meta.denied = true
+      const command = commandOf(input.arguments)
+      events.push({
+        rule: 'g11',
+        action: 'deny',
+        tool: input.tool,
+        sigHash,
+        count: this.probeStreak,
+        turn: meta.turn,
+        step: meta.step,
+        details: { kind: 'probe-denied', probeStreak: this.probeStreak, command: command.slice(0, 300), lastVerifier: this.lastVerificationSummary },
+      })
+      return { decision: 'deny', reason: probeDeniedText(this.probeStreak, this.lastVerificationSummary), meta, events }
+    }
+
     if (this.consecutive.sigHash === sigHash) this.consecutive.count += 1
     else this.consecutive = { sigHash, count: 1 }
     const count = this.consecutive.count
@@ -576,7 +751,16 @@ export class GuardEngine {
       meta.denied = true
       this.lastDenySeq = meta.seq
       this.lastDenySignature = sigHash
-      if (this.cfg.g1.haltTurnOnDeny) {
+      // A repeat of an identical call that already produced an error gets a
+      // targeted refusal (Andorra ToolFailureTracker: "Do not repeat the same
+      // arguments — inspect the error") and does not halt the turn: the model
+      // may simply be fumbling invalid edit arguments and can recover.
+      const lastAllowedSame = [...this.history].reverse().find((entry) => entry.sigHash === sigHash && !entry.denied)
+      const repeatedError = lastAllowedSame?.isError === true
+      // Edits are never turned into a halt: a repeated edit is refused with the
+      // thrash guidance so the model can still try a corrected change (the
+      // py-pig-latin/py-pov failure mode ended turns that were still editing).
+      if (this.cfg.g1.haltTurnOnDeny && !repeatedError && !isEditTool(input.tool)) {
         this.g1HaltPending = true
         this.g1HaltCount = count
         this.g1HaltTool = input.tool
@@ -590,14 +774,12 @@ export class GuardEngine {
         count,
         turn: meta.turn,
         step: meta.step,
-        details: { kind: 'consecutive' },
+        details: { kind: repeatedError ? 'consecutive-error' : 'consecutive' },
       })
-      return {
-        decision: 'deny',
-        reason: `${SAME_BATCH_TEXT}\n\nThis exact call has now been issued ${count} times in a row with identical arguments. It was refused and did not run.`,
-        meta,
-        events,
-      }
+      const reason = repeatedError
+        ? 'This exact tool call already failed with identical arguments; repeating it was refused and did not run.\n\nRead the error message, change the arguments or the approach, and do not send the same failing call again (for edit: old_string and new_string must differ and old_string must match exactly once).'
+        : `${SAME_BATCH_TEXT}\n\nThis exact call has now been issued ${count} times in a row with identical arguments. It was refused and did not run.`
+      return { decision: 'deny', reason, meta, events }
     }
 
     if (count === this.cfg.g1.consecutiveWarn) {
@@ -614,7 +796,7 @@ export class GuardEngine {
         this.lastDenySeq = meta.seq
         this.lastDenySignature = sigHash
         const seenCount = prior.length + 1
-        if (this.cfg.g1.haltTurnOnDeny) {
+        if (this.cfg.g1.haltTurnOnDeny && !isEditTool(input.tool)) {
           this.g1HaltPending = true
           this.g1HaltCount = seenCount
           this.g1HaltTool = input.tool
@@ -671,6 +853,7 @@ export class GuardEngine {
       isEdit: editTool,
       isVerification: verificationCall,
       isError: result.isError,
+      denied,
     })
     if (this.history.length > 96) this.history.splice(0, this.history.length - 96)
 
@@ -715,12 +898,28 @@ export class GuardEngine {
           text: THRASH_TEXT,
         })
       }
+      this.probeStreak = 0
 
       if (!result.isError && !denied) {
         this.editedThisTurn = true
         this.editedSinceTest = true
         this.nonVerificationSinceEdit = 0
         this.editedSuccessfully = true
+        this.filteredFailureAdvised.clear()
+        if (this.cfg.g11.enabled && this.cfg.g11.postEdit && !this.postEditSent) {
+          this.postEditSent = true
+          notices.push({
+            rule: 'g11',
+            action: 'notice',
+            tool,
+            sigHash: meta.sigHash,
+            count: 1,
+            turn: meta.turn,
+            step: meta.step,
+            details: { kind: 'post-edit', file: editPath || '(unknown-path)' },
+            text: postEditText(editPath || '(unknown-path)'),
+          })
+        }
         const after = typeof result.value?.after === 'string' ? result.value.after : undefined
         const fingerprint = after !== undefined
           ? sha256(after)
@@ -732,6 +931,34 @@ export class GuardEngine {
           progress = true
           this.verifierRuns.clear()
         }
+        if (this.cfg.g11.enabled) {
+          const fileKey = key
+          const edits = (this.editsSinceVerification.get(fileKey) ?? 0) + 1
+          this.editsSinceVerification.set(fileKey, edits)
+          const target = Math.max(1, Math.trunc(this.cfg.g11.editThrash))
+          const cooldown = Math.max(1, Math.trunc(this.cfg.g11.editThrashCooldown))
+          const lastAlerted = this.editThrashAlerted.get(fileKey) ?? 0
+          if (edits >= target && (lastAlerted === 0 || edits >= lastAlerted + cooldown)) {
+            this.editThrashAlerted.set(fileKey, edits)
+            notices.push({
+              rule: 'g11',
+              action: 'notice',
+              tool,
+              sigHash: meta.sigHash,
+              count: edits,
+              turn: meta.turn,
+              step: meta.step,
+              details: {
+                kind: 'edit-thrash',
+                file: fileKey,
+                editCount: edits,
+                lastVerifier: this.lastVerificationSummary,
+                firstFailure: this.lastFailureFirst,
+              },
+              text: editThrashText(fileKey, edits, this.lastVerificationSummary, this.lastFailureFirst),
+            })
+          }
+        }
       }
     }
 
@@ -740,9 +967,10 @@ export class GuardEngine {
       if (classifyVerificationCommand(command, this.sampleTokens) === 'independent') {
         this.independentVerificationCount += 1
       }
-      const cmdKey = command.trim().replace(/\s+/g, ' ')
+      const cmdKey = normalizeVerificationCommand(command)
+      const family = verificationFamily(command)
       const cmd = this.commands.get(cmdKey) ?? { runs: 0, sawFailure: false }
-      const previousFailed = cmd.sawFailure
+      const previousFailed = cmd.sawFailure || this.familySawFailure.get(family) === true
       let outcome: 'passed' | 'failed' | 'broken'
       let brokenReason = ''
       if (result.isError) {
@@ -762,16 +990,20 @@ export class GuardEngine {
         brokenReason = `exit code ${exitCode}`
       } else if (exitCode === 1) {
         outcome = 'failed'
+      } else if (hasFailureIndicators(text) || looksLikeEmptyTestRun(text)) {
+        outcome = 'failed'
       } else {
-        outcome = hasFailureIndicators(text) ? 'failed' : 'passed'
+        outcome = 'passed'
       }
+      this.probeStreak = 0
 
       // G9: value assertions only decide green when exit code is 0 and no
       // failure indicators were seen. A failed assertion turns the run into a
       // red fact visible to G4.
       let assertionReasons: string[] = []
       let assertionsChecked = 0
-      if (outcome === 'passed' && this.cfg.g5.enabled && this.cfg.g5.assertions.length > 0) {
+      if (outcome !== 'broken' && exitCode === 0 && !result.isError && !hasFailureIndicators(text)
+        && this.cfg.g5.enabled && this.cfg.g5.assertions.length > 0) {
         const stdoutText = typeof result.stdout === 'string' ? result.stdout : text
         const evaluated = this.evaluateAssertions(command, cmdKey, stdoutText, tool, meta, events)
         assertionsChecked = evaluated.checked
@@ -812,7 +1044,9 @@ export class GuardEngine {
 
         if (outcome === 'failed') {
           cmd.sawFailure = true
+          this.familySawFailure.set(family, true)
           const failures = parseFailureSignatures(text)
+          if (failures.length > 0) this.lastFailureFirst = failures[0]
           let newFailure = false
           for (const failure of failures) {
             if (!this.seenFailures.has(failure)) {
@@ -826,14 +1060,61 @@ export class GuardEngine {
           this.editedSinceTest = false
           this.nonVerificationSinceEdit = 0
           if (firstRun || newFailure) progress = true
+          if (this.cfg.g11.enabled) {
+            const target = Math.max(1, Math.trunc(this.cfg.g11.redStreak))
+            if (this.redStreak >= target && (this.redStreak - target) % target === 0) {
+              notices.push({
+                rule: 'g11',
+                action: 'notice',
+                tool,
+                sigHash: meta.sigHash,
+                count: this.redStreak,
+                turn: meta.turn,
+                step: meta.step,
+                details: {
+                  kind: 'red-streak',
+                  redStreak: this.redStreak,
+                  lastVerifier: summary,
+                  firstFailure: this.lastFailureFirst,
+                },
+                text: redStreakText(this.redStreak, summary, this.lastFailureFirst),
+              })
+            }
+            if (this.cfg.g11.filteredFailureNotice && hasDisplayFilter(command) && !this.filteredFailureAdvised.has(family)) {
+              this.filteredFailureAdvised.add(family)
+              notices.push({
+                rule: 'g11',
+                action: 'notice',
+                tool,
+                sigHash: meta.sigHash,
+                count: this.redStreak,
+                turn: meta.turn,
+                step: meta.step,
+                details: {
+                  kind: 'filtered-failure',
+                  command: command.slice(0, 300),
+                  lastVerifier: summary,
+                  firstFailure: this.lastFailureFirst,
+                },
+                text: filteredFailureText(summary, this.lastFailureFirst),
+              })
+            }
+          }
         } else {
           this.lastVerificationOutcome = 'passed'
           this.lastVerificationSummary = summary
           this.redStreak = 0
+          this.lastFailureFirst = null
+          this.filteredFailureAdvised.clear()
+          this.editsSinceVerification.clear()
+          this.editThrashAlerted.clear()
           this.editedSinceTest = false
           this.nonVerificationSinceEdit = 0
           if (firstRun) progress = true
-          if (this.cfg.g5.enabled && (previousFailed || !this.cfg.g5.requirePriorFailure)) {
+          // A first-try green counts when a configured G9 value assertion
+          // confirmed real pass output (arcus check = exit code + value check);
+          // otherwise require a prior red run to avoid misreading a no-op run.
+          if (this.cfg.g5.enabled && (previousFailed || !this.cfg.g5.requirePriorFailure || assertionsChecked > 0)) {
             const missing = this.missingDeliverables()
             if (missing.length > 0) {
               events.push({
@@ -879,6 +1160,35 @@ export class GuardEngine {
       if (!this.seenStateChanges.has(cmdKey)) {
         this.seenStateChanges.add(cmdKey)
         progress = true
+      }
+    }
+
+    if (this.cfg.g11.enabled && !denied && !editTool && !verificationCall) {
+      const stateChanged = stateChangeCall && !result.isError && exitCode === 0
+      const mutatingShell = tool === 'bash' && looksMutatingShell(command)
+      if (stateChanged || mutatingShell) {
+        this.probeStreak = 0
+      } else {
+        this.probeStreak += 1
+        const limit = Math.max(1, Math.trunc(this.cfg.g11.probeStreak))
+        if (this.probeStreak === limit || (this.probeStreak > limit && this.probeStreak % limit === 0)) {
+          notices.push({
+            rule: 'g11',
+            action: 'notice',
+            tool,
+            sigHash: meta.sigHash,
+            count: this.probeStreak,
+            turn: meta.turn,
+            step: meta.step,
+            details: {
+              kind: 'probe-spiral',
+              probeStreak: this.probeStreak,
+              lastVerifier: this.lastVerificationSummary,
+              denyProbes: this.cfg.g11.denyProbes,
+            },
+            text: probeSpiralText(this.probeStreak, this.lastVerificationSummary, this.cfg.g11.denyProbes),
+          })
+        }
       }
     }
 
@@ -982,6 +1292,30 @@ export class GuardEngine {
           step: meta.step,
           details: { kind: 'warn', lastVerifier: this.lastVerificationSummary },
           text: unproductiveWarnText(this.unproductiveStreak, this.lastVerificationSummary, false),
+        })
+      }
+    }
+
+    if (this.cfg.g11.enabled && this.cfg.g3.enabled && !greenConclude && !stalledConclude && !this.finalMileSent) {
+      const reserve = Math.max(1, Math.trunc(this.cfg.g11.finalMileSteps))
+      if (meta.step >= Math.max(1, this.stepLimit - reserve)) {
+        this.finalMileSent = true
+        notices.push({
+          rule: 'g11',
+          action: 'notice',
+          tool,
+          sigHash: meta.sigHash,
+          count: meta.step,
+          turn: meta.turn,
+          step: meta.step,
+          details: {
+            kind: 'final-mile',
+            step: meta.step,
+            stepLimit: this.stepLimit,
+            editedThisTurn: this.editedThisTurn,
+            lastVerifier: this.lastVerificationSummary,
+          },
+          text: finalMileText(meta.step, this.stepLimit, this.editedThisTurn),
         })
       }
     }

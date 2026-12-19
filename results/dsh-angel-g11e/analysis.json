@@ -1,0 +1,99 @@
+{
+  "runDir": "E:/tmp/polyglot-work/runs/dsh-angel-g11e",
+  "solved": 0,
+  "totalTasks": 3,
+  "totalCalls": 60,
+  "repeatedTotalDshstatsKey": 28,
+  "repeatedTotalFullArgs": 19,
+  "tasks": [
+    {
+      "task": "js-alphametics",
+      "passed": false,
+      "calls": 15,
+      "turns": 15,
+      "terminatedBy": "completed",
+      "summary": "7 failed, 2 passed, 9 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "alphametics.js"
+      ],
+      "repeatedTotalDshstatsKey": 5,
+      "maxRepeatDshstatsKey": 4,
+      "repeatedTotalFullArgs": 2,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "write",
+        "count": 3,
+        "preview": "{\"content\":\"//\\n// Alphametics solver.\\n//\\n\\nexport const solve = (puzzle) => {"
+      },
+      "alternationRounds": 0,
+      "input": 183513,
+      "cached": 176384
+    },
+    {
+      "task": "py-pig-latin",
+      "passed": false,
+      "calls": 21,
+      "turns": 21,
+      "terminatedBy": "completed",
+      "summary": "2 failed, 20 passed in 0.36s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pig_latin.py"
+      ],
+      "repeatedTotalDshstatsKey": 13,
+      "maxRepeatDshstatsKey": 6,
+      "repeatedTotalFullArgs": 8,
+      "maxRepeatFullArgs": 5,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 5,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run test suite\"}"
+      },
+      "alternationRounds": 0,
+      "input": 250079,
+      "cached": 240384
+    },
+    {
+      "task": "py-pov",
+      "passed": false,
+      "calls": 24,
+      "turns": 24,
+      "terminatedBy": "error",
+      "summary": "10 failed, 5 passed in 0.41s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pov.py"
+      ],
+      "repeatedTotalDshstatsKey": 10,
+      "maxRepeatDshstatsKey": 5,
+      "repeatedTotalFullArgs": 9,
+      "maxRepeatFullArgs": 5,
+      "topRepeat": {
+        "tool": "bash",
+        "count": 5,
+        "preview": "{\"command\":\"python -m pytest -q\",\"description\":\"Run tests\"}"
+      },
+      "alternationRounds": 0,
+      "input": 613399,
+      "cached": 584576
+    }
+  ],
+  "guardEvents": {
+    "budget/notice/budget-tier": 3,
+    "g1/deny/consecutive": 3,
+    "g11/deny/probe-denied": 3,
+    "g11/notice/edit-thrash": 6,
+    "g11/notice/final-mile": 3,
+    "g11/notice/probe-spiral": 2,
+    "g11/notice/red-streak": 2,
+    "g3/conclude/stalled-limit": 4,
+    "g3/conclude/stalled-reject": 1,
+    "g3/config/adaptive-step-limit": 3,
+    "g3/notice/stalled": 1,
+    "g3/notice/strong": 1,
+    "g3/notice/warn": 2,
+    "g4/steer/": 2,
+    "g7/steer/differential-required": 2
+  }
+}

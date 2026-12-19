@@ -8,6 +8,11 @@
 //   suzent-style four-level budget pacing,
 //   pi-prime style simplified Smart Fold for pytest/vitest/go test pass runs,
 //   adaptive G3 step limit from task complexity.
+// G11 additions (2026-12-19, community-harness follow-up):
+//   non-convergence circuit breaker: probe-spiral budget (Andorra cycle-detector
+//   shell churn + nomos read-spiral protection), per-file edit thrash since the
+//   last passing verification (Andorra edit_thrash), RED_STREAK and FINAL_MILE
+//   advisories ported from angelX (MIT).
 
 export interface ValueAssertion {
   /** Optional regex selecting which verification commands this assertion applies to. */
@@ -54,6 +59,32 @@ export interface SmartFoldConfig {
   minPassRun: number
   minTotalPassEntries: number
   minSavedBytes: number
+}
+
+// G11: non-convergence circuit breaker.
+export interface G11Config {
+  enabled: boolean
+  /** Consecutive non-edit, non-verification calls before a probe-spiral notice. */
+  probeStreak: number
+  /**
+   * Refuse further non-mutating shell probes once the probe budget is spent.
+   * Off by default: angelX's advisory book records that a DeepSeek polyglot
+   * build solved 26/26 with voiced advice only, while builds that turned the
+   * same nudges into stops/denials lost hard tasks to probe loops.
+   */
+  denyProbes: boolean
+  /** Emit a notice when a failing verifier's output was cut by a display pipe (head/tail/grep). */
+  filteredFailureNotice: boolean
+  /** angelX POST_EDIT advisory: review the first landed edit logically before testing. */
+  postEdit: boolean
+  /** Successful edits to one file since the last passing verification before a strategy-reset notice. */
+  editThrash: number
+  /** Additional edits needed before the same file triggers another notice. */
+  editThrashCooldown: number
+  /** Consecutive failed verifications before the RED_STREAK recovery notice. */
+  redStreak: number
+  /** Emit the FINAL_MILE advisory this many steps before the effective step limit. */
+  finalMileSteps: number
 }
 
 export interface GuardConfig {
@@ -103,6 +134,7 @@ export interface GuardConfig {
     maxSteersPerTurn: number
   }
   g10: G10Config
+  g11: G11Config
   budget: BudgetConfig
   smartFold: SmartFoldConfig
 }
@@ -119,6 +151,7 @@ export interface ConfigInput {
   g7?: Partial<GuardConfig['g7']>
   g8?: Partial<GuardConfig['g8']>
   g10?: Partial<G10Config>
+  g11?: Partial<G11Config>
   budget?: Partial<BudgetConfig>
   smartFold?: Partial<SmartFoldConfig>
 }
@@ -216,6 +249,17 @@ export const DEFAULT_CONFIG: GuardConfig = {
     patterns: DEFAULT_G10_PATTERNS,
     allowLocalhost: true,
   },
+  g11: {
+    enabled: true,
+    probeStreak: 8,
+    denyProbes: false,
+    filteredFailureNotice: false,
+    postEdit: false,
+    editThrash: 4,
+    editThrashCooldown: 2,
+    redStreak: 3,
+    finalMileSteps: 4,
+  },
   budget: {
     enabled: false,
     totalSeconds: 600,
@@ -253,6 +297,7 @@ export function resolveConfig(input: ConfigInput | undefined): GuardConfig {
     g7: mergeRule(DEFAULT_CONFIG.g7, raw.g7),
     g8: mergeRule(DEFAULT_CONFIG.g8, raw.g8),
     g10: mergeRule(DEFAULT_CONFIG.g10, raw.g10),
+    g11: mergeRule(DEFAULT_CONFIG.g11, raw.g11),
     budget: mergeRule(DEFAULT_CONFIG.budget, raw.budget),
     smartFold: mergeRule(DEFAULT_CONFIG.smartFold, raw.smartFold),
   }

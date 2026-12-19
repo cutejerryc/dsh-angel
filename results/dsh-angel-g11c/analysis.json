@@ -1,0 +1,94 @@
+{
+  "runDir": "E:/tmp/polyglot-work/runs/dsh-angel-g11c",
+  "solved": 1,
+  "totalTasks": 3,
+  "totalCalls": 47,
+  "repeatedTotalDshstatsKey": 12,
+  "repeatedTotalFullArgs": 10,
+  "tasks": [
+    {
+      "task": "py-bowling",
+      "passed": false,
+      "calls": 21,
+      "turns": 21,
+      "terminatedBy": "error",
+      "summary": "21 failed, 10 passed in 0.65s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "bowling.py"
+      ],
+      "repeatedTotalDshstatsKey": 7,
+      "maxRepeatDshstatsKey": 6,
+      "repeatedTotalFullArgs": 6,
+      "maxRepeatFullArgs": 5,
+      "topRepeat": {
+        "tool": "write",
+        "count": 5,
+        "preview": "{\"content\":\"class BowlingGame:\\n    def __init__(self):\\n        self.rolls = []"
+      },
+      "alternationRounds": 0,
+      "input": 725109,
+      "cached": 690368
+    },
+    {
+      "task": "py-pov",
+      "passed": true,
+      "calls": 9,
+      "turns": 9,
+      "terminatedBy": "completed",
+      "summary": "15 passed in 0.06s",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "pov.py"
+      ],
+      "repeatedTotalDshstatsKey": 0,
+      "maxRepeatDshstatsKey": 0,
+      "repeatedTotalFullArgs": 0,
+      "maxRepeatFullArgs": 0,
+      "topRepeat": null,
+      "alternationRounds": 0,
+      "input": 94910,
+      "cached": 89344
+    },
+    {
+      "task": "js-transpose",
+      "passed": false,
+      "calls": 17,
+      "turns": 17,
+      "terminatedBy": "completed",
+      "summary": "4 failed, 9 passed, 13 total",
+      "missingSolutionFiles": [],
+      "solutionFiles": [
+        "transpose.js"
+      ],
+      "repeatedTotalDshstatsKey": 5,
+      "maxRepeatDshstatsKey": 4,
+      "repeatedTotalFullArgs": 4,
+      "maxRepeatFullArgs": 3,
+      "topRepeat": {
+        "tool": "write",
+        "count": 3,
+        "preview": "{\"content\":\"//\\n// This is only a SKELETON file for the 'Transpose' exercise. It"
+      },
+      "alternationRounds": 0,
+      "input": 192719,
+      "cached": 184704
+    }
+  ],
+  "guardEvents": {
+    "budget/notice/budget-tier": 3,
+    "g1/deny/consecutive": 1,
+    "g11/deny/probe-denied": 1,
+    "g11/notice/edit-thrash": 5,
+    "g11/notice/final-mile": 2,
+    "g11/notice/red-streak": 3,
+    "g3/conclude/stalled-limit": 3,
+    "g3/conclude/stalled-reject": 1,
+    "g3/config/adaptive-step-limit": 3,
+    "g3/notice/stalled": 1,
+    "g3/notice/warn": 1,
+    "g4/steer/": 2,
+    "g6/notice/thrash": 2,
+    "g7/steer/differential-required": 3
+  }
+}
